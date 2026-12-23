@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Casa do Galeto — Gestão de Pedidos</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Cabeçalho fixo com identidade visual -->
+  <header class="topbar">
+    <span class="topbar-brand">
+      <img src="logo.jpeg" alt="Logo" class="brand-logo">
+      <div>
+        <h1>Casa do Galeto</h1>
+        <small id="sync-status">Modo Local (configure o Firebase no app.js)</small>
+      </div>
+    </div>
+    <div id="topbar-attendant" class="attendant-pill hidden"></div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== PÁGINA 01: COLABORADORES ==================== -->
+    <section id="page-1" class="page active">
+      <div class="page-header-center">
+        <!-- Item 01 -->
+        <button id="btn-open-collab-modal" class="btn btn-primary btn-lg btn-pill">''
+          + Adicionar colaborador
+        </button>
+      </div>
+
+      <h2 class="section-title">Selecione quem está atendendo</h2>
+      <!-- Item 02 -->
+      <div id="collaborators-list" class="collab-list"></div>
+    </section>
+
+    <!-- ==================== PÁGINA 02: PEDIDOS E PAGAMENTO ==================== -->
+    <section id="page-2" class="page">
+      <div class="p2-actions-top">
+        <!-- Item 03 -->
+        <button id="btn-add-order" class="btn btn-primary btn-lg btn-pill full-width">
+          + Adicionar pedido
+        </button>
+
+        <div class="p2-subactions">
+          <!-- Item 05 -->
+          <button id="btn-open-menu" class="btn btn-accent">Cardápio</button>
+          <!-- Acesso à Página 04 -->
+          <button id="btn-open-report" class="btn btn-dark">Relatório / Turno</button>
+          <!-- Item 04 -->
+          <button id="btn-back-p1" class="btn btn-outline">Voltar</button>
+        </div>
+      </div>
+
+      <!-- Lista de Pedidos Ativos (Itens 06, 07, 08, 09) -->
+      <div id="active-orders-list" class="orders-list"></div>
+
+      <!-- Item 10: Barreira Área de Pagamento -->
+      <div class="payment-barrier">
+        <span>ÁREA DE PAGAMENTO</span>
+      </div>
+
+      <!-- Lista de Pedidos em Pagamento (Itens 11 e 12) -->
+      <div id="payment-orders-list" class="orders-list"></div>
+    </section>
+
+    <!-- ==================== PÁGINA 03: CARDÁPIO / CARRINHO ==================== -->
+    <section id="page-3" class="page">
+      <div class="p3-header">
+        <button id="btn-p3-back" class="btn btn-outline">← Voltar</button>
+        <h2 id="p3-title">Cardápio</h2>
+        <!-- Item 13 -->
+        <button id="btn-open-product-modal" class="btn btn-primary">+ Adicionar item</button>
+      </div>
+
+      <!-- Campo opcional de nome do cliente (visível em modo pedido/edição) -->
+      <div id="order-client-box" class="client-box hidden">
+        <label for="order-client-name">Nome do cliente (opcional)</label>
+        <input type="text" id="order-client-name" placeholder="Ex: Mesa 04 ou João" />
+      </div>
+
+      <!-- Filtros por categoria -->
+      <div class="category-tabs" id="category-tabs">
+        <button class="cat-tab active" data-cat="todos">Todos</button>
+        <button class="cat-tab" data-cat="proteína">Proteína</button>
+        <button class="cat-tab" data-cat="bebida">Bebida</button>
+        <button class="cat-tab" data-cat="acompanhamento">Acompanhamento</button>
+      </div>
+
+      <!-- Lista de Produtos (Itens 14, 15, 16, 17) -->
+      <div id="menu-products-list" class="products-list"></div>
+
+      <!-- Barra flutuante do carrinho (visível ao criar/editar pedido) -->
+      <div id="cart-footer" class="cart-footer hidden">
+        <div class="cart-summary">
+          <span id="cart-items-count">0 itens</span>
+          <strong id="cart-total-value">Total: R$ 0,00</strong>
+        </div>
+        <div class="cart-footer-btns">
+          <button id="btn-cancel-cart" class="btn btn-outline-light">Cancelar</button>
+          <button id="btn-confirm-cart" class="btn btn-yellow">Concluir Pedido</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PÁGINA 04: RELATÓRIO E TURNO ==================== -->
+    <section id="page-4" class="page">
+      <div class="p3-header">
+        <button id="btn-p4-back" class="btn btn-outline">← Voltar</button>
+        <h2>Fechamento de Turno</h2>
+        <div></div>
+      </div>
+
+      <!-- Item 18: Calendário -->
+      <div class="date-navigator">
+        <button id="btn-prev-day" class="btn-icon" aria-label="Dia anterior">&lt;</button>
+        <label class="date-display" for="report-date-input">
+          <span id="report-date-label">HOJE</span>
+          <input type="date" id="report-date-input" />
+        </label>
+        <button id="btn-next-day" class="btn-icon" aria-label="Próximo dia">&gt;</button>
+      </div>
+
+      <!-- Resumo do faturamento -->
+      <div class="report-totals-card">
+        <div>
+          <small>Pedidos finalizados</small>
+          <strong id="report-orders-count">0</strong>
+        </div>
+        <div>
+          <small>Total contabilizado</small>
+          <strong id="report-revenue-total">R$ 0,00</strong>
+        </div>
+      </div>
+
+      <!-- Item 19: Contabilização por quantidade de produto -->
+      <div id="report-items-list" class="report-list"></div>
+
+      <!-- Histórico de turnos já encerrados no dia (se houver) -->
+      <div id="closed-shifts-box" class="closed-shifts-box hidden"></div>
+
+      <!-- Item 20: Finalizar turno e enviar WhatsApp -->
+      <div class="p4-footer">
+        <button id="btn-finish-shift" class="btn btn-primary btn-lg full-width">
+          FINALIZAR TURNO (ENVIAR WHATSAPP)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: ADICIONAR COLABORADOR (ITEM 01) ==================== -->
+  <div id="modal-collab" class="modal hidden">
+    <div class="modal-card">
+      <h3>Novo Colaborador</h3>
+      <form id="form-collab">
+        <div class="form-group">
+          <label for="collab-name">Nome *</label>
+          <input type="text" id="collab-name" required placeholder="Ex: Maria Silva" />
+        </div>
+        <div class="form-group">
+          <label for="collab-role">Cargo *</label>
+          <input type="text" id="collab-role" required placeholder="Ex: Atendente, Caixa, Garçom" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="btn-cancel-collab">Voltar</button>
+          <button type="submit" class="btn btn-primary">Concluir</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADICIONAR / EDITAR PRODUTO (ITENS 13 e 16) ==================== -->
+  <div id="modal-product" class="modal hidden">
+    <div class="modal-card">
+      <h3 id="modal-product-title">Adicionar Item ao Cardápio</h3>
+      <form id="form-product">
+        <input type="hidden" id="product-id" />
+        <div class="form-group">
+          <label for="product-name">Nome do produto *</label>
+          <input type="text" id="product-name" required placeholder="Ex: Galeto na Brasa" />
+        </div>
+        <div class="form-group">
+          <label for="product-price">Valor (R$) *</label>
+          <input type="number" id="product-price" step="0.01" min="0" required placeholder="0,00" />
+        </div>
+        <div class="form-group">
+          <label for="product-category">Categoria *</label>
+          <select id="product-category" required>
+            <option value="">Selecione...</option>
+            <option value="proteína">Proteína</option>
+            <option value="bebida">Bebida</option>
+            <option value="acompanhamento">Acompanhamento</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="product-image">Foto do produto (opcional)</label>
+          <input type="file" id="product-image" accept="image/*" />
+          <div id="product-image-preview-wrap" class="img-preview-wrap hidden">
+            <img id="product-image-preview" alt="Prévia" />
+            <button type="button" id="btn-remove-image" class="btn btn-sm btn-outline">Remover foto</button>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="btn-cancel-product">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Concluir</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CONFIRMAÇÃO DE EXCLUSÃO (ITEM 17) ==================== -->
+  <div id="modal-confirm" class="modal hidden">
+    <div class="modal-card">
+      <h3 id="confirm-title">Confirmar ação</h3>
+      <p id="confirm-message">Tem certeza que deseja excluir este produto do cardápio?</p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="btn-confirm-cancel">Voltar</button>
+        <button type="button" class="btn btn-primary" id="btn-confirm-ok">Avançar</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
