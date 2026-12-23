@@ -12,4 +12,20 @@
       "type": "image/jpeg"
     }
   ]
-}
+},
+"screenshots": [
+    {
+      "src": "./icon-512.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Desktop"
+    },
+    {
+      "src": "./icon-512.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Mobile"
+    }
+  ]
