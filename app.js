@@ -732,6 +732,8 @@ document.getElementById("category-tabs").addEventListener("click", (e) => {
   renderPage3();
 });
 
+document.getElementById("order-type").addEventListener("change", toggleTableFields);
+
 document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const items = Object.entries(cart)
     .filter(([, qty]) => qty > 0)
@@ -747,18 +749,32 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   }
 
   const clientName = document.getElementById("order-client-name").value.trim();
+  const orderType = document.getElementById("order-type").value;
+  const tableBlock = orderType === "mesa" ? document.getElementById("order-block").value : "";
+  const tableNumber = orderType === "mesa" ? document.getElementById("order-table").value.trim() : "";
+
+  if (orderType === "mesa" && !tableNumber) {
+    alert("Informe o número da mesa.");
+    return;
+  }
 
   if (p3Mode === "edit-order" && editingOrderId) {
     const existing = state.orders.find((o) => o.id === editingOrderId);
     if (existing) {
       existing.items = items;
       existing.clientName = clientName;
+      existing.orderType = orderType;
+      existing.tableBlock = tableBlock;
+      existing.tableNumber = tableNumber;
     }
   } else {
     state.orders.push({
       id: uid(),
       attendantName: currentAttendant ? currentAttendant.name : "Atendente",
       clientName,
+      orderType,
+      tableBlock,
+      tableNumber,
       items,
       status: "ativo",
       createdAt: new Date().toISOString()
@@ -768,7 +784,6 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   saveState();
   showPage(2);
 });
-
 // --- Eventos Modal Produto (Itens 13, 15, 16) ---
 document.getElementById("btn-cancel-product").addEventListener("click", () => {
   document.getElementById("modal-product").classList.add("hidden");
