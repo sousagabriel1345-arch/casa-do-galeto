@@ -5,6 +5,7 @@ import {
   set,
   onValue
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
+import { ref, push, onValue, remove } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 
 // =========================================================================
 // 1. CONFIGURAÇÃO DO FIREBASE E WHATSAPP
@@ -31,7 +32,23 @@ if (USE_FIREBASE) {
   const app = initializeApp(firebaseConfig);
   db = getDatabase(app);
 }
+window.excluirColaborador = function(id, nome, event) {
+  // Impede que o clique no botão de excluir acione o "Entrar" do cartão
+  event.stopPropagation();
 
+  const confirmou = confirm(`Tem certeza que deseja excluir o colaborador "${nome}"?`);
+  if (confirmou) {
+    // Ajuste "colaboradores" se o nome da sua pasta no Firebase for outro
+    const colaboradorRef = ref(db, `colaboradores/${id}`);
+    remove(colaboradorRef)
+      .then(() => {
+        console.log("Colaborador removido!");
+      })
+      .catch((error) => {
+        alert("Erro ao excluir: " + error.message);
+      });
+  }
+};
 // =========================================================================
 // 2. ESTADO GLOBAL DA APLICAÇÃO
 // =========================================================================
@@ -76,6 +93,9 @@ function initData() {
     onValue(ref(db, "casaDoGaleto"), (snapshot) => {
       const data = snapshot.val();
       state = {
+        <button class="btn-excluir" onclick="excluirColaborador('${id}', '${colab.nome}', event)">
+  Excluir
+</button>
         collaborators: data?.collaborators ? Object.values(data.collaborators) : [],
         menu: data?.menu ? Object.values(data.menu) : [],
         orders: data?.orders ? Object.values(data.orders) : [],
