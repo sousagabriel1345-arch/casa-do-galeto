@@ -715,7 +715,74 @@ body {
   border: 2px dashed var(--border);
   border-radius: var(--radius);
 }
+/* Seletor de tipo de pedido, bloco e mesa */
+.order-type-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
 
+.order-table-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.order-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.order-field label {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.order-field select,
+.order-field input {
+  padding: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  background: #fff;
+}
+
+/* Etiqueta e cores por tipo de pedido na Página 2 */
+.order-type-badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.order-type-badge.type-mesa {
+  background: #e9ecef;
+  color: #343a40;
+}
+
+.order-type-badge.type-retirada {
+  background: #efe2c4;
+  color: #7a5818;
+}
+
+.order-type-badge.type-entrega {
+  background: #d5e5ea;
+  color: #26505e;
+}
+
+.order-card.type-retirada {
+  border-left: 5px solid #b58938;
+  background-color: #faf6ed;
+}
+
+.order-card.type-entrega {
+  border-left: 5px solid #3f7282;
+  background-color: #f0f5f7;
+}
 @media (max-width: 520px) {
   .order-row {
     grid-template-columns: 1fr;
