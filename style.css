@@ -226,7 +226,19 @@ body {
   font-size: 0.88rem;
   color: #666;
 }
+.btn-excluir {
+  background: transparent;
+  color: #a94442;
+  border: 1px solid #d4a5a5;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
 
+.btn-excluir:hover {
+  background: #f9ebeb;
+}
 /* ==================== PÁGINA 02: PEDIDOS ==================== */
 .p2-actions-top {
   display: flex;
