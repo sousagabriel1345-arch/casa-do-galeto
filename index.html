@@ -76,6 +76,31 @@
 
       <!-- Campo opcional de nome do cliente (visível em modo pedido/edição) -->
       <div id="order-client-box" class="client-box hidden">
+        <div class="order-type-row">
+  <div class="order-field">
+    <label for="order-type">Tipo de pedido</label>
+    <select id="order-type">
+      <option value="mesa">Mesa</option>
+      <option value="retirada">Retirada no local</option>
+      <option value="entrega">Entrega</option>
+    </select>
+  </div>
+
+  <div id="order-table-fields" class="order-table-fields">
+    <div class="order-field">
+      <label for="order-block">Bloco</label>
+      <select id="order-block">
+        <option value="A">Bloco A</option>
+        <option value="B">Bloco B</option>
+        <option value="C">Bloco C</option>
+      </select>
+    </div>
+    <div class="order-field">
+      <label for="order-table">Mesa</label>
+      <input type="text" id="order-table" placeholder="Ex: 05" inputmode="numeric" />
+    </div>
+  </div>
+</div>
         <label for="order-client-name">Nome do cliente (opcional)</label>
         <input type="text" id="order-client-name" placeholder="Ex: Mesa 04 ou João" />
       </div>
