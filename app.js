@@ -38,7 +38,7 @@ const STORAGE_KEY = "casa_do_galeto_db_v1";
 let state = {
   collaborators: [],      // [{ id, name, role }]
   menu: [],               // [{ id, name, price, category, image }]
-  orders: [],             // [{ id, attendantName, clientName, items: [{productId, name, price, qty}], status: 'ativo'|'pagamento', createdAt }]
+  orders: [],             // [{ id, attendantName, clientName, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
   reports: {}             // { 'YYYY-MM-DD': { openOrders: [...], closedShifts: [{ closedAt, total, itemsSummary }] } }
 };
 
@@ -361,44 +361,11 @@ function finalizeOrder(orderId) {
 }
 
 // ---------- PÁGINA 03 (Itens 13 a 17 + Carrinho) ----------
-function openPage3(mode, orderId = null) {
-  p3Mode = mode;
-  editingOrderId = orderId;
-  cart = {};
-
-  const titleEl = document.getElementById("p3-title");
-  const clientBox = document.getElementById("order-client-box");
-  const clientInput = document.getElementById("order-client-name");
-  const cartFooter = document.getElementById("cart-footer");
-
-  if (mode === "menu") {
-    titleEl.textContent = "Cardápio";
-    clientBox.classList.add("hidden");
-    cartFooter.classList.add("hidden");
-  } else {
-    titleEl.textContent = mode === "edit-order" ? "Editar Pedido" : "Novo Pedido";
-    clientBox.classList.remove("hidden");
-    cartFooter.classList.remove("hidden");
-
-    if (mode === "edit-order") {
-      const existing = state.orders.find((o) => o.id === orderId);
-      clientInput.value = existing?.clientName || "";
-      (existing?.items || []).forEach((item) => {
-        cart[item.productId] = item.qty;
-      });
-    } else {
-      clientInput.value = "";
-    }
-  }
-
-  renderPage3();
-  showPage(3);
-}
-
 function toggleTableFields() {
-  const type = document.getElementById("order-type").value;
+  const typeEl = document.getElementById("order-type");
   const tableFields = document.getElementById("order-table-fields");
-  tableFields.classList.toggle("hidden", type !== "mesa");
+  if (!typeEl || !tableFields) return;
+  tableFields.classList.toggle("hidden", typeEl.value !== "mesa");
 }
 
 function openPage3(mode, orderId = null) {
@@ -426,17 +393,17 @@ function openPage3(mode, orderId = null) {
     if (mode === "edit-order") {
       const existing = state.orders.find((o) => o.id === orderId);
       clientInput.value = existing?.clientName || "";
-      typeSelect.value = existing?.orderType || "mesa";
-      blockSelect.value = existing?.tableBlock || "A";
-      tableInput.value = existing?.tableNumber || "";
+      if (typeSelect) typeSelect.value = existing?.orderType || "mesa";
+      if (blockSelect) blockSelect.value = existing?.tableBlock || "A";
+      if (tableInput) tableInput.value = existing?.tableNumber || "";
       (existing?.items || []).forEach((item) => {
         cart[item.productId] = item.qty;
       });
     } else {
       clientInput.value = "";
-      typeSelect.value = "mesa";
-      blockSelect.value = "A";
-      tableInput.value = "";
+      if (typeSelect) typeSelect.value = "mesa";
+      if (blockSelect) blockSelect.value = "A";
+      if (tableInput) tableInput.value = "";
     }
     toggleTableFields();
   }
@@ -444,6 +411,11 @@ function openPage3(mode, orderId = null) {
   renderPage3();
   showPage(3);
 }
+
+function openOrderInPage3(orderId) {
+  openPage3("edit-order", orderId);
+}
+
 function renderPage3() {
   const list = document.getElementById("menu-products-list");
   const isOrderMode = p3Mode === "new-order" || p3Mode === "edit-order";
@@ -732,7 +704,7 @@ document.getElementById("category-tabs").addEventListener("click", (e) => {
   renderPage3();
 });
 
-document.getElementById("order-type").addEventListener("change", toggleTableFields);
+document.getElementById("order-type")?.addEventListener("change", toggleTableFields);
 
 document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const items = Object.entries(cart)
@@ -749,9 +721,9 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   }
 
   const clientName = document.getElementById("order-client-name").value.trim();
-  const orderType = document.getElementById("order-type").value;
-  const tableBlock = orderType === "mesa" ? document.getElementById("order-block").value : "";
-  const tableNumber = orderType === "mesa" ? document.getElementById("order-table").value.trim() : "";
+  const orderType = document.getElementById("order-type")?.value || "mesa";
+  const tableBlock = orderType === "mesa" ? (document.getElementById("order-block")?.value || "A") : "";
+  const tableNumber = orderType === "mesa" ? (document.getElementById("order-table")?.value.trim() || "") : "";
 
   if (orderType === "mesa" && !tableNumber) {
     alert("Informe o número da mesa.");
@@ -784,6 +756,7 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   saveState();
   showPage(2);
 });
+
 // --- Eventos Modal Produto (Itens 13, 15, 16) ---
 document.getElementById("btn-cancel-product").addEventListener("click", () => {
   document.getElementById("modal-product").classList.add("hidden");
