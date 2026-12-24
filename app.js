@@ -498,4 +498,350 @@ function getAggregatedReport(dateStr) {
     ordersCount = openOrders.length;
     openOrders.forEach((order) => {
       (order.items || []).forEach((item) => {
-        if (!map[item.name]) map[item.name] = { name: item.name,
+        if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
+        map[item.name].qty += Number(item.qty);
+        map[item.name].total += Number(item.price) * Number(item.qty);
+        revenue += Number(item.price) * Number(item.qty);
+      });
+    });
+  } else {
+    // Em dias anteriores, soma tudo que foi vendido no dia (turnos fechados + abertos)
+    ordersCount = openOrders.length;
+    openOrders.forEach((order) => {
+      (order.items || []).forEach((item) => {
+        if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
+        map[item.name].qty += Number(item.qty);
+        map[item.name].total += Number(item.price) * Number(item.qty);
+        revenue += Number(item.price) * Number(item.qty);
+      });
+    });
+    closedShifts.forEach((shift) => {
+      ordersCount += Number(shift.ordersCount || 0);
+      (shift.itemsSummary || []).forEach((item) => {
+        if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
+        map[item.name].qty += Number(item.qty);
+        map[item.name].total += Number(item.total);
+        revenue += Number(item.total);
+      });
+    });
+  }
+
+  const itemsList = Object.values(map).sort((a, b) => b.qty - a.qty);
+  return { itemsList, revenue, ordersCount, closedShifts, isToday };
+}
+
+function renderPage4() {
+  document.getElementById("report-date-label").textContent = formatDateLabel(selectedDate);
+  document.getElementById("report-date-input").value = selectedDate;
+
+  const { itemsList, revenue, ordersCount, closedShifts, isToday } =
+    getAggregatedReport(selectedDate);
+
+  document.getElementById("report-orders-count").textContent = ordersCount;
+  document.getElementById("report-revenue-total").textContent = formatMoney(revenue);
+
+  const listEl = document.getElementById("report-items-list");
+  if (!itemsList.length) {
+    listEl.innerHTML = `<div class="empty-state">Nenhum pedido finalizado ${isToday ? "no turno atual" : "nesta data"}.</div>`;
+  } else {
+    listEl.innerHTML = itemsList
+      .map(
+        (item) => `
+        <div class="report-item-row">
+          <span class="report-qty">${item.qty}</span>
+          <span>${escapeHtml(item.name)}</span>
+          <span style="color:var(--red)">${formatMoney(item.total)}</span>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  // Exibe resumo de turnos já encerrados no dia de hoje (para histórico)
+  const closedBox = document.getElementById("closed-shifts-box");
+  if (isToday && closedShifts.length) {
+    closedBox.classList.remove("hidden");
+    closedBox.innerHTML = `
+      <strong>Turnos já finalizados hoje (${closedShifts.length}):</strong>
+      ${closedShifts
+        .map(
+          (s, i) =>
+            `<div style="margin-top:4px;">• Turno ${i + 1} (${s.closedAt}): ${s.ordersCount} pedidos — <strong>${formatMoney(s.total)}</strong></div>`
+        )
+        .join("")}
+    `;
+  } else {
+    closedBox.classList.add("hidden");
+  }
+
+  // Botão Finalizar Turno só fica habilitado para o dia de hoje
+  const finishBtn = document.getElementById("btn-finish-shift");
+  finishBtn.disabled = !isToday;
+  finishBtn.style.opacity = isToday ? "1" : "0.5";
+}
+
+// =========================================================================
+// 6. MODAIS E EVENTOS
+// =========================================================================
+function openProductModal(productId = null) {
+  const modal = document.getElementById("modal-product");
+  const title = document.getElementById("modal-product-title");
+  const previewWrap = document.getElementById("product-image-preview-wrap");
+  const previewImg = document.getElementById("product-image-preview");
+
+  document.getElementById("form-product").reset();
+  document.getElementById("product-id").value = "";
+  tempImageBase64 = "";
+  previewWrap.classList.add("hidden");
+
+  if (productId) {
+    const p = state.menu.find((item) => item.id === productId);
+    if (p) {
+      title.textContent = "Editar Item do Cardápio";
+      document.getElementById("product-id").value = p.id;
+      document.getElementById("product-name").value = p.name;
+      document.getElementById("product-price").value = p.price;
+      document.getElementById("product-category").value = p.category;
+      if (p.image) {
+        tempImageBase64 = p.image;
+        previewImg.src = p.image;
+        previewWrap.classList.remove("hidden");
+      }
+    }
+  } else {
+    title.textContent = "Adicionar Item ao Cardápio";
+  }
+
+  modal.classList.remove("hidden");
+}
+
+function openConfirmModal(title, message, onConfirm) {
+  document.getElementById("confirm-title").textContent = title;
+  document.getElementById("confirm-message").textContent = message;
+  confirmCallback = onConfirm;
+  document.getElementById("modal-confirm").classList.remove("hidden");
+}
+
+// --- Eventos Página 01 ---
+document.getElementById("btn-open-collab-modal").addEventListener("click", () => {
+  document.getElementById("form-collab").reset();
+  document.getElementById("modal-collab").classList.remove("hidden");
+});
+
+document.getElementById("btn-cancel-collab").addEventListener("click", () => {
+  document.getElementById("modal-collab").classList.add("hidden");
+});
+
+document.getElementById("form-collab").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = document.getElementById("collab-name").value.trim();
+  const role = document.getElementById("collab-role").value.trim();
+  if (!name || !role) return;
+
+  state.collaborators.push({ id: uid(), name, role });
+  document.getElementById("modal-collab").classList.add("hidden");
+  saveState();
+});
+
+// --- Eventos Página 02 ---
+document.getElementById("btn-add-order").addEventListener("click", () => openPage3("new-order"));
+document.getElementById("btn-open-menu").addEventListener("click", () => openPage3("menu"));
+document.getElementById("btn-back-p1").addEventListener("click", () => showPage(1));
+document.getElementById("btn-open-report").addEventListener("click", () => {
+  selectedDate = getLocalDateStr();
+  renderPage4();
+  showPage(4);
+});
+
+// --- Eventos Página 03 ---
+document.getElementById("btn-p3-back").addEventListener("click", () => showPage(2));
+document.getElementById("btn-cancel-cart").addEventListener("click", () => showPage(2));
+document.getElementById("btn-open-product-modal").addEventListener("click", () => openProductModal());
+
+document.getElementById("category-tabs").addEventListener("click", (e) => {
+  const btn = e.target.closest(".cat-tab");
+  if (!btn) return;
+  document.querySelectorAll(".cat-tab").forEach((t) => t.classList.remove("active"));
+  btn.classList.add("active");
+  activeCategory = btn.dataset.cat;
+  renderPage3();
+});
+
+document.getElementById("btn-confirm-cart").addEventListener("click", () => {
+  const items = Object.entries(cart)
+    .filter(([, qty]) => qty > 0)
+    .map(([prodId, qty]) => {
+      const p = state.menu.find((item) => item.id === prodId);
+      return p ? { productId: p.id, name: p.name, price: Number(p.price), qty } : null;
+    })
+    .filter(Boolean);
+
+  if (!items.length) {
+    alert("Adicione pelo menos 1 item ao pedido antes de concluir.");
+    return;
+  }
+
+  const clientName = document.getElementById("order-client-name").value.trim();
+
+  if (p3Mode === "edit-order" && editingOrderId) {
+    const existing = state.orders.find((o) => o.id === editingOrderId);
+    if (existing) {
+      existing.items = items;
+      existing.clientName = clientName;
+    }
+  } else {
+    state.orders.push({
+      id: uid(),
+      attendantName: currentAttendant ? currentAttendant.name : "Atendente",
+      clientName,
+      items,
+      status: "ativo",
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  saveState();
+  showPage(2);
+});
+
+// --- Eventos Modal Produto (Itens 13, 15, 16) ---
+document.getElementById("btn-cancel-product").addEventListener("click", () => {
+  document.getElementById("modal-product").classList.add("hidden");
+});
+
+document.getElementById("product-image").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    tempImageBase64 = await compressImage(file);
+    document.getElementById("product-image-preview").src = tempImageBase64;
+    document.getElementById("product-image-preview-wrap").classList.remove("hidden");
+  } catch {
+    alert("Não foi possível carregar esta imagem.");
+  }
+});
+
+document.getElementById("btn-remove-image").addEventListener("click", () => {
+  tempImageBase64 = "";
+  document.getElementById("product-image").value = "";
+  document.getElementById("product-image-preview-wrap").classList.add("hidden");
+});
+
+document.getElementById("form-product").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const id = document.getElementById("product-id").value;
+  const name = document.getElementById("product-name").value.trim();
+  const price = parseFloat(document.getElementById("product-price").value);
+  const category = document.getElementById("product-category").value;
+
+  if (!name || isNaN(price) || !category) return;
+
+  if (id) {
+    const prod = state.menu.find((p) => p.id === id);
+    if (prod) {
+      prod.name = name;
+      prod.price = price;
+      prod.category = category;
+      prod.image = tempImageBase64;
+    }
+  } else {
+    state.menu.push({
+      id: uid(),
+      name,
+      price,
+      category,
+      image: tempImageBase64
+    });
+  }
+
+  document.getElementById("modal-product").classList.add("hidden");
+  saveState();
+});
+
+// --- Eventos Modal Confirmação (Item 17) ---
+document.getElementById("btn-confirm-cancel").addEventListener("click", () => {
+  document.getElementById("modal-confirm").classList.add("hidden");
+  confirmCallback = null;
+});
+
+document.getElementById("btn-confirm-ok").addEventListener("click", () => {
+  document.getElementById("modal-confirm").classList.add("hidden");
+  if (confirmCallback) confirmCallback();
+  confirmCallback = null;
+});
+
+// --- Eventos Página 04 (Itens 18 e 20) ---
+document.getElementById("btn-p4-back").addEventListener("click", () => showPage(2));
+
+document.getElementById("btn-prev-day").addEventListener("click", () => {
+  selectedDate = shiftDateStr(selectedDate, -1);
+  renderPage4();
+});
+
+document.getElementById("btn-next-day").addEventListener("click", () => {
+  selectedDate = shiftDateStr(selectedDate, 1);
+  renderPage4();
+});
+
+document.getElementById("report-date-input").addEventListener("change", (e) => {
+  if (e.target.value) {
+    selectedDate = e.target.value;
+    renderPage4();
+  }
+});
+
+// Item 20: Finalizar turno e enviar para o WhatsApp
+document.getElementById("btn-finish-shift").addEventListener("click", () => {
+  const today = getLocalDateStr();
+  const { itemsList, revenue, ordersCount } = getAggregatedReport(today);
+
+  if (!itemsList.length) {
+    alert("Não há pedidos finalizados neste turno para encerrar.");
+    return;
+  }
+
+  openConfirmModal(
+    "Finalizar Turno",
+    "Deseja encerrar o turno atual e enviar o relatório para o WhatsApp?",
+    () => {
+      const timeNow = new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      const dateBr = today.split("-").reverse().join("/");
+
+      // Monta a mensagem formatada para o WhatsApp
+      const lines = [
+        `*FECHAMENTO DE TURNO — CASA DO GALETO*`,
+        `Data: ${dateBr} às ${timeNow}`,
+        `Responsável: ${currentAttendant ? currentAttendant.name : "Equipe"}`,
+        `Pedidos finalizados: ${ordersCount}`,
+        ``,
+        `*RESUMO DE PRODUTOS:*`,
+        ...itemsList.map((i) => `• ${i.qty}x ${i.name} — ${formatMoney(i.total)}`),
+        ``,
+        `*TOTAL DO TURNO: ${formatMoney(revenue)}*`
+      ];
+
+      // Salva no histórico de turnos fechados do dia e zera o turno atual
+      if (!state.reports[today]) state.reports[today] = { openOrders: [], closedShifts: [] };
+      if (!state.reports[today].closedShifts) state.reports[today].closedShifts = [];
+
+      state.reports[today].closedShifts.push({
+        closedAt: timeNow,
+        ordersCount,
+        total: revenue,
+        itemsSummary: itemsList
+      });
+      state.reports[today].openOrders = [];
+      saveState();
+
+      // Abre o WhatsApp com o relatório preenchido
+      const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join("\n"))}`;
+      window.open(whatsappUrl, "_blank");
+    }
+  );
+});
+
+// Inicializa o app
+initData();
