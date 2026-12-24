@@ -282,6 +282,17 @@ function renderPage2() {
 
 function buildOrderHtml(order, isPayment) {
   const total = calcOrderTotal(order.items);
+  const orderType = order.orderType || "mesa";
+
+  let typeLabel = "Mesa";
+  if (orderType === "retirada") {
+    typeLabel = "Retirada";
+  } else if (orderType === "entrega") {
+    typeLabel = "Entrega";
+  } else if (order.tableNumber) {
+    typeLabel = `Bloco ${order.tableBlock || "A"} • Mesa ${order.tableNumber}`;
+  }
+
   const itemsHtml = (order.items || [])
     .map(
       (i) => `
@@ -305,9 +316,10 @@ function buildOrderHtml(order, isPayment) {
 
   return `
     <div class="order-row">
-      <div class="order-card ${isPayment ? "in-payment" : ""}">
+      <div class="order-card type-${orderType} ${isPayment ? "in-payment" : ""}">
         <div class="order-card-header">
           <span class="order-attendant">${escapeHtml(order.attendantName)}</span>
+          <span class="order-type-badge type-${orderType}">${escapeHtml(typeLabel)}</span>
           ${order.clientName ? `<span class="order-client">Cliente: ${escapeHtml(order.clientName)}</span>` : ""}
         </div>
         <ul class="order-items">${itemsHtml}</ul>
