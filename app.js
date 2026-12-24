@@ -151,6 +151,14 @@ function showPage(pageNum) {
   } else {
     pill.classList.add("hidden");
   }
+
+  // Mostra o botão de relatório apenas se o cargo for "gerente"
+  const reportBtn = document.getElementById("btn-open-report");
+  if (reportBtn) {
+    const isManager = currentAttendant?.role?.trim().toLowerCase() === "gerente";
+    reportBtn.classList.toggle("hidden", !isManager);
+  }
+
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
