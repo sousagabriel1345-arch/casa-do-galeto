@@ -395,10 +395,55 @@ function openPage3(mode, orderId = null) {
   showPage(3);
 }
 
-function openOrderInPage3(orderId) {
-  openPage3("edit-order", orderId);
+function toggleTableFields() {
+  const type = document.getElementById("order-type").value;
+  const tableFields = document.getElementById("order-table-fields");
+  tableFields.classList.toggle("hidden", type !== "mesa");
 }
 
+function openPage3(mode, orderId = null) {
+  p3Mode = mode;
+  editingOrderId = orderId;
+  cart = {};
+
+  const titleEl = document.getElementById("p3-title");
+  const clientBox = document.getElementById("order-client-box");
+  const clientInput = document.getElementById("order-client-name");
+  const typeSelect = document.getElementById("order-type");
+  const blockSelect = document.getElementById("order-block");
+  const tableInput = document.getElementById("order-table");
+  const cartFooter = document.getElementById("cart-footer");
+
+  if (mode === "menu") {
+    titleEl.textContent = "Cardápio";
+    clientBox.classList.add("hidden");
+    cartFooter.classList.add("hidden");
+  } else {
+    titleEl.textContent = mode === "edit-order" ? "Editar Pedido" : "Novo Pedido";
+    clientBox.classList.remove("hidden");
+    cartFooter.classList.remove("hidden");
+
+    if (mode === "edit-order") {
+      const existing = state.orders.find((o) => o.id === orderId);
+      clientInput.value = existing?.clientName || "";
+      typeSelect.value = existing?.orderType || "mesa";
+      blockSelect.value = existing?.tableBlock || "A";
+      tableInput.value = existing?.tableNumber || "";
+      (existing?.items || []).forEach((item) => {
+        cart[item.productId] = item.qty;
+      });
+    } else {
+      clientInput.value = "";
+      typeSelect.value = "mesa";
+      blockSelect.value = "A";
+      tableInput.value = "";
+    }
+    toggleTableFields();
+  }
+
+  renderPage3();
+  showPage(3);
+}
 function renderPage3() {
   const list = document.getElementById("menu-products-list");
   const isOrderMode = p3Mode === "new-order" || p3Mode === "edit-order";
