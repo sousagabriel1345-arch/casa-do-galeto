@@ -32,23 +32,7 @@ if (USE_FIREBASE) {
   const app = initializeApp(firebaseConfig);
   db = getDatabase(app);
 }
-window.excluirColaborador = function(id, nome, event) {
-  // Impede que o clique no botão de excluir acione o "Entrar" do cartão
-  event.stopPropagation();
 
-  const confirmou = confirm(`Tem certeza que deseja excluir o colaborador "${nome}"?`);
-  if (confirmou) {
-    // Ajuste "colaboradores" se o nome da sua pasta no Firebase for outro
-    const colaboradorRef = ref(db, `colaboradores/${id}`);
-    remove(colaboradorRef)
-      .then(() => {
-        console.log("Colaborador removido!");
-      })
-      .catch((error) => {
-        alert("Erro ao excluir: " + error.message);
-      });
-  }
-};
 // =========================================================================
 // 2. ESTADO GLOBAL DA APLICAÇÃO
 // =========================================================================
@@ -93,9 +77,6 @@ function initData() {
     onValue(ref(db, "casaDoGaleto"), (snapshot) => {
       const data = snapshot.val();
       state = {
-        <button class="btn-excluir" onclick="excluirColaborador('${id}', '${colab.nome}', event)">
-  Excluir
-</button>
         collaborators: data?.collaborators ? Object.values(data.collaborators) : [],
         menu: data?.menu ? Object.values(data.menu) : [],
         orders: data?.orders ? Object.values(data.orders) : [],
@@ -216,6 +197,7 @@ function renderAll() {
 }
 
 // ---------- PÁGINA 01 (Itens 01 e 02) ----------
+// ---------- PÁGINA 01 (Itens 01 e 02) ----------
 function renderPage1() {
   const list = document.getElementById("collaborators-list");
   if (!state.collaborators.length) {
@@ -231,7 +213,10 @@ function renderPage1() {
           <strong>${escapeHtml(c.name)}</strong>
           <span>${escapeHtml(c.role)}</span>
         </div>
-        <span style="font-weight:800; color:var(--blue)">Entrar →</span>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="btn btn-sm btn-primary" data-del-collab="${c.id}">Excluir</button>
+          <span style="font-weight:800; color:var(--blue)">Entrar →</span>
+        </div>
       </div>
     `
     )
@@ -241,6 +226,22 @@ function renderPage1() {
     card.addEventListener("click", () => {
       currentAttendant = state.collaborators.find((c) => c.id === card.dataset.id);
       showPage(2);
+    });
+  });
+
+  list.querySelectorAll("[data-del-collab]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation(); // Impede de entrar no cartão ao clicar em Excluir
+      const collab = state.collaborators.find((c) => c.id === btn.dataset.delCollab);
+      if (!collab) return;
+      openConfirmModal(
+        "Excluir colaborador",
+        `Tem certeza que deseja excluir "${collab.name}"?`,
+        () => {
+          state.collaborators = state.collaborators.filter((c) => c.id !== collab.id);
+          saveState();
+        }
+      );
     });
   });
 }
