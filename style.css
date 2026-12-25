@@ -165,7 +165,7 @@ body {
 .btn-primary:hover { background: var(--red-dark); }
 
 .btn-accent {
-  background: var(--blue);
+  background: #084d6e;
   color: var(--white);
 }
 .btn-accent:hover { background: var(--blue-dark); }
