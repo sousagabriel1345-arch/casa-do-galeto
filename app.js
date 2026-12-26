@@ -9,7 +9,7 @@ import {
 // =========================================================================
 // 1. CONFIGURAÇÃO DO FIREBASE E WHATSAPP
 // =========================================================================
-const WHATSAPP_NUMBER = "559193333302"; // Ajuste aqui se precisar adicionar o 9º dígito
+const WHATSAPP_NUMBER = "5591985963657"; // Ajuste aqui se precisar adicionar o 9º dígito
 
 const firebaseConfig = {
   apiKey: "AIzaSyDAJPsbGcKxmReCyhZZSZlouLVJWCxThFc",
