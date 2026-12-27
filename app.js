@@ -309,11 +309,11 @@ function buildOrderHtml(order, isPayment) {
   const sideButtons = isPayment
     ? `
       <button class="btn btn-accent" data-action="edit-order" data-id="${order.id}">Adicionar</button>
-      <button class="btn btn-primary" data-action="cancel-order" data-id="${order.id}">Cancelar</button>
       <button class="btn btn-primary" data-action="finalize-order" data-id="${order.id}">Finalizar</button>
     `
     : `
       <button class="btn btn-outline" data-action="edit-order" data-id="${order.id}">EDITAR</button>
+      <button class="btn btn-primary" data-action="cancel-order" data-id="${order.id}">Cancelar</button>
       <button class="btn btn-accent" data-action="to-payment" data-id="${order.id}">Pagamento</button>
     `;
 
