@@ -783,6 +783,26 @@ body {
   border-left: 5px solid #3f7282;
   background-color: #f0f5f7;
 }
+/* Botão de Imprimir Pedido */
+.btn-print {
+  background-color: #2b2d42;
+  color: #ffffff;
+  border: none;
+  width: 100%;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+}
+
+.btn-print:hover {
+  background-color: #1a1b29;
+}
+
+@media (max-width: 600px) {
+  .order-side-actions {
+    flex-wrap: wrap;
+  }
+}
+
 @media (max-width: 520px) {
   .order-row {
     grid-template-columns: 1fr;
