@@ -362,7 +362,19 @@ function finalizeOrder(orderId) {
   state.orders.splice(idx, 1);
   saveState();
 }
+function cancelOrder(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return;
 
+  openConfirmModal(
+    "Cancelar pedido",
+    "Atenção: este pedido será excluído permanentemente e não poderá ser recuperado. Deseja realmente cancelar?",
+    () => {
+      state.orders = state.orders.filter((o) => o.id !== orderId);
+      saveState();
+    }
+  );
+}
 // ---------- PÁGINA 03 (Itens 13 a 17 + Carrinho) ----------
 function toggleTableFields() {
   const typeEl = document.getElementById("order-type");
