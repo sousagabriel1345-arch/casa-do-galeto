@@ -273,6 +273,9 @@ function renderPage2() {
 document.querySelectorAll("[data-action='cancel-order']").forEach((btn) => {
     btn.addEventListener("click", () => cancelOrder(btn.dataset.id));
   });
+  document.querySelectorAll("[data-action='print-order']").forEach((btn) => {
+    btn.addEventListener("click", () => printOrder(btn.dataset.id));
+  });
   document.querySelectorAll("[data-action='to-payment']").forEach((btn) => {
     btn.addEventListener("click", () => moveOrderToPayment(btn.dataset.id));
   });
