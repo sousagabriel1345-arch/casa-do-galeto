@@ -270,7 +270,9 @@ function renderPage2() {
   document.querySelectorAll("[data-action='edit-order']").forEach((btn) => {
     btn.addEventListener("click", () => openOrderInPage3(btn.dataset.id));
   });
-
+document.querySelectorAll("[data-action='cancel-order']").forEach((btn) => {
+    btn.addEventListener("click", () => cancelOrder(btn.dataset.id));
+  });
   document.querySelectorAll("[data-action='to-payment']").forEach((btn) => {
     btn.addEventListener("click", () => moveOrderToPayment(btn.dataset.id));
   });
