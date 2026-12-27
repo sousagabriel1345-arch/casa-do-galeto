@@ -380,6 +380,126 @@ function cancelOrder(orderId) {
     }
   );
 }
+function printOrder(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return;
+
+  const total = calcOrderTotal(order.items);
+  const orderType = order.orderType || "mesa";
+
+  let typeLabel = "MESA";
+  if (orderType === "retirada") {
+    typeLabel = "RETIRADA NO LOCAL";
+  } else if (orderType === "entrega") {
+    typeLabel = "ENTREGA";
+  } else if (order.tableNumber) {
+    typeLabel = `BLOCO ${order.tableBlock || "A"} - MESA ${order.tableNumber}`;
+  }
+
+  const dateNow = new Date().toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+
+  const itemsRows = (order.items || [])
+    .map(
+      (i) => `
+      <div class="item-row">
+        <span>${i.qty}x ${escapeHtml(i.name)}</span>
+        <span>${formatMoney(i.price * i.qty)}</span>
+      </div>
+    `
+    )
+    .join("");
+
+  const printWindow = window.open("", "_blank", "width=340,height=600");
+  if (!printWindow) {
+    alert("Permita pop-ups no navegador para conseguir imprimir o pedido.");
+    return;
+  }
+
+  printWindow.document.write(`
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Pedido - Casa do Galeto</title>
+      <style>
+        @page { margin: 4mm; }
+        body {
+          font-family: "Courier New", Courier, monospace;
+          width: 72mm;
+          max-width: 100%;
+          margin: 0 auto;
+          padding: 4px;
+          color: #000;
+          font-size: 13px;
+          line-height: 1.35;
+        }
+        .center { text-align: center; }
+        .title { font-size: 16px; font-weight: bold; margin-bottom: 2px; }
+        .type-box {
+          font-size: 15px;
+          font-weight: bold;
+          border: 1px solid #000;
+          padding: 4px;
+          margin: 8px 0;
+          text-align: center;
+        }
+        .divider {
+          border-top: 1px dashed #000;
+          margin: 8px 0;
+        }
+        .item-row {
+          display: flex;
+          justify-content: space-between;
+          gap: 8px;
+          margin-bottom: 4px;
+        }
+        .total-row {
+          display: flex;
+          justify-content: space-between;
+          font-size: 15px;
+          font-weight: bold;
+          margin-top: 6px;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="center">
+        <div class="title">CASA DO GALETO</div>
+        <div>${dateNow}</div>
+      </div>
+
+      <div class="type-box">${escapeHtml(typeLabel)}</div>
+
+      <div><strong>Atendente:</strong> ${escapeHtml(order.attendantName)}</div>
+      ${order.clientName ? `<div><strong>Cliente:</strong> ${escapeHtml(order.clientName)}</div>` : ""}
+
+      <div class="divider"></div>
+      ${itemsRows}
+      <div class="divider"></div>
+
+      <div class="total-row">
+        <span>TOTAL:</span>
+        <span>${formatMoney(total)}</span>
+      </div>
+
+      <script>
+        window.onload = function () {
+          window.print();
+          window.onafterprint = function () { window.close(); };
+        };
+      </script>
+    </body>
+    </html>
+  `);
+
+  printWindow.document.close();
+}
 // ---------- PÁGINA 03 (Itens 13 a 17 + Carrinho) ----------
 function toggleTableFields() {
   const typeEl = document.getElementById("order-type");
