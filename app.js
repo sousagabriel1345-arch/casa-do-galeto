@@ -726,6 +726,7 @@ function openPage3(mode, orderId = null) {
   const clientBox = document.getElementById("order-client-box");
   const clientInput = document.getElementById("order-client-name");
   const notesInput = document.getElementById("order-notes");
+  const paidCheck = document.getElementById("order-is-paid");
   const typeSelect = document.getElementById("order-type");
   const blockSelect = document.getElementById("order-block");
   const tableInput = document.getElementById("order-table");
