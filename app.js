@@ -557,6 +557,7 @@ function printOrder(orderId) {
       </div>
 
       <div class="type-box">${escapeHtml(typeLabel)}</div>
+      ${order.isPaid ? `<div class="type-box" style="border-style:double;">*** PEDIDO JÁ PAGO ***</div>` : ""}
 
       <div><strong>Atendente:</strong> ${escapeHtml(order.attendantName)}</div>
       ${order.clientName ? `<div><strong>Cliente:</strong> ${escapeHtml(order.clientName)}</div>` : ""}
