@@ -930,7 +930,17 @@ body {
   margin-top: 4px;
   display: inline-block;
 }
-
+/* Selo de Pedido Já Pago */
+.order-paid-badge {
+  display: inline-block;
+  background-color: #1b5e20;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  text-transform: uppercase;
+}
 @media (max-width: 520px) {
   .order-row {
     grid-template-columns: 1fr;
