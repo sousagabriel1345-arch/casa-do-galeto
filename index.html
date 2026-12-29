@@ -257,7 +257,7 @@
     </div>
   </div>
 <div id="modal-payment" class="modal hidden">
-  <div class="modal-content">
+  <div class="modal-content payment-modal-card">
     <h3>Finalizar Pagamento</h3>
     <div class="pay-total-banner">
       Total do pedido: <strong id="pay-order-total">R$ 0,00</strong>
@@ -265,26 +265,22 @@
 
     <div class="pay-row">
       <label for="pay-pix">Pix (R$)</label>
-      <div class="pay-input-group">
-        <input type="number" id="pay-pix" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
-        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="pix">Tudo</button>
-      </div>
+      <input type="number" id="pay-pix" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
     </div>
 
     <div class="pay-row">
       <label for="pay-cash">Dinheiro (R$)</label>
-      <div class="pay-input-group">
-        <input type="number" id="pay-cash" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
-        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="cash">Tudo</button>
-      </div>
+      <input type="number" id="pay-cash" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
     </div>
 
     <div class="pay-row">
-      <label for="pay-card">Cartão (R$)</label>
-      <div class="pay-input-group">
-        <input type="number" id="pay-card" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
-        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="card">Tudo</button>
-      </div>
+      <label for="pay-debit">Débito (R$)</label>
+      <input type="number" id="pay-debit" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
+    </div>
+
+    <div class="pay-row">
+      <label for="pay-credit">Crédito (R$)</label>
+      <input type="number" id="pay-credit" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
     </div>
 
     <div id="pay-status-box" class="pay-status-box"></div>
