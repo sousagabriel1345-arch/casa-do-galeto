@@ -745,6 +745,7 @@ function openPage3(mode, orderId = null) {
       const existing = state.orders.find((o) => o.id === orderId);
       clientInput.value = existing?.clientName || "";
       if (notesInput) notesInput.value = existing?.notes || "";
+      if (paidCheck) paidCheck.checked = Boolean(existing?.isPaid);
       if (typeSelect) typeSelect.value = existing?.orderType || "mesa";
       if (blockSelect) blockSelect.value = existing?.tableBlock || "A";
       if (tableInput) tableInput.value = existing?.tableNumber || "";
@@ -763,6 +764,7 @@ function openPage3(mode, orderId = null) {
     } else {
       clientInput.value = "";
       if (notesInput) notesInput.value = "";
+      if (paidCheck) paidCheck.checked = false;
       if (typeSelect) typeSelect.value = "mesa";
       if (blockSelect) blockSelect.value = "A";
       if (tableInput) tableInput.value = "";
