@@ -41,7 +41,7 @@ const STORAGE_KEY = "casa_do_galeto_db_v1";
 let state = {
   collaborators: [],      // [{ id, name, role }]
   menu: [],               // [{ id, name, price, category, image }]
-  orders: [],             // [{ id, attendantName, clientName, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
+  orders: [],             // [{ id, attendantName, clientName, notes, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
   reports: {}             // { 'YYYY-MM-DD': { openOrders: {...}, closedShifts: {...} } }
 };
 
@@ -50,6 +50,7 @@ let p3Mode = "menu";               // 'menu' | 'new-order' | 'edit-order'
 let editingOrderId = null;
 let cart = {};                     // { [productId]: qty }
 let activeCategory = "todos";
+let menuSearchQuery = "";
 let selectedDate = getLocalDateStr();
 let tempImageBase64 = "";
 let confirmCallback = null;
@@ -173,6 +174,13 @@ function formatMoney(val) {
     style: "currency",
     currency: "BRL"
   });
+}
+
+function formatOrderTime(isoStr) {
+  if (!isoStr) return "";
+  const dt = new Date(isoStr);
+  if (isNaN(dt.getTime())) return "";
+  return dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
 function escapeHtml(str = "") {
@@ -364,6 +372,7 @@ function renderPage2() {
 function buildOrderHtml(order, isPayment) {
   const total = calcOrderTotal(order.items);
   const orderType = order.orderType || "mesa";
+  const timeStr = formatOrderTime(order.createdAt);
 
   let typeLabel = "Mesa";
   if (orderType === "retirada") {
@@ -404,9 +413,11 @@ function buildOrderHtml(order, isPayment) {
         <div class="order-card-header">
           <span class="order-attendant">${escapeHtml(order.attendantName)}</span>
           <span class="order-type-badge type-${orderType}">${escapeHtml(typeLabel)}</span>
+          ${timeStr ? `<span class="order-time">🕒 ${timeStr}</span>` : ""}
           ${order.clientName ? `<span class="order-client">Cliente: ${escapeHtml(order.clientName)}</span>` : ""}
         </div>
         <ul class="order-items">${itemsHtml}</ul>
+        ${order.notes ? `<div class="order-notes-box"><strong>Obs:</strong> ${escapeHtml(order.notes)}</div>` : ""}
         <div class="order-total-badge">Total: ${formatMoney(total)}</div>
       </div>
       <div class="order-side-actions">${sideButtons}</div>
@@ -512,6 +523,12 @@ function printOrder(orderId) {
           gap: 8px;
           margin-bottom: 4px;
         }
+        .notes-box {
+          border: 1px dashed #000;
+          padding: 4px;
+          margin-top: 6px;
+          font-size: 12px;
+        }
         .total-row {
           display: flex;
           justify-content: space-between;
@@ -534,6 +551,7 @@ function printOrder(orderId) {
 
       <div class="divider"></div>
       ${itemsRows}
+      ${order.notes ? `<div class="notes-box"><strong>OBS:</strong> ${escapeHtml(order.notes)}</div>` : ""}
       <div class="divider"></div>
 
       <div class="total-row">
@@ -592,10 +610,15 @@ function openPage3(mode, orderId = null) {
   p3Mode = mode;
   editingOrderId = orderId;
   cart = {};
+  menuSearchQuery = "";
+
+  const searchInput = document.getElementById("menu-search-input");
+  if (searchInput) searchInput.value = "";
 
   const titleEl = document.getElementById("p3-title");
   const clientBox = document.getElementById("order-client-box");
   const clientInput = document.getElementById("order-client-name");
+  const notesInput = document.getElementById("order-notes");
   const typeSelect = document.getElementById("order-type");
   const blockSelect = document.getElementById("order-block");
   const tableInput = document.getElementById("order-table");
@@ -613,6 +636,7 @@ function openPage3(mode, orderId = null) {
     if (mode === "edit-order") {
       const existing = state.orders.find((o) => o.id === orderId);
       clientInput.value = existing?.clientName || "";
+      if (notesInput) notesInput.value = existing?.notes || "";
       if (typeSelect) typeSelect.value = existing?.orderType || "mesa";
       if (blockSelect) blockSelect.value = existing?.tableBlock || "A";
       if (tableInput) tableInput.value = existing?.tableNumber || "";
@@ -621,6 +645,7 @@ function openPage3(mode, orderId = null) {
       });
     } else {
       clientInput.value = "";
+      if (notesInput) notesInput.value = "";
       if (typeSelect) typeSelect.value = "mesa";
       if (blockSelect) blockSelect.value = "A";
       if (tableInput) tableInput.value = "";
@@ -640,12 +665,17 @@ function renderPage3() {
   const list = document.getElementById("menu-products-list");
   const isOrderMode = p3Mode === "new-order" || p3Mode === "edit-order";
 
-  const filtered = state.menu.filter(
-    (p) => activeCategory === "todos" || p.category === activeCategory
-  );
+  const filtered = state.menu.filter((p) => {
+    const matchesCat = activeCategory === "todos" || p.category === activeCategory;
+    const matchesSearch =
+      !menuSearchQuery || (p.name || "").toLowerCase().includes(menuSearchQuery);
+    return matchesCat && matchesSearch;
+  });
 
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty-state">Nenhum produto nesta categoria. Clique em <strong>+ Adicionar item</strong>.</div>`;
+    list.innerHTML = menuSearchQuery
+      ? `<div class="empty-state">Nenhum produto encontrado para "<strong>${escapeHtml(menuSearchQuery)}</strong>".</div>`
+      : `<div class="empty-state">Nenhum produto nesta categoria. Clique em <strong>+ Adicionar item</strong>.</div>`;
   } else {
     list.innerHTML = filtered
       .map((p) => {
@@ -916,6 +946,11 @@ document.getElementById("category-tabs").addEventListener("click", (e) => {
   renderPage3();
 });
 
+document.getElementById("menu-search-input")?.addEventListener("input", (e) => {
+  menuSearchQuery = e.target.value.trim().toLowerCase();
+  renderPage3();
+});
+
 document.getElementById("order-type")?.addEventListener("change", toggleTableFields);
 
 document.getElementById("btn-confirm-cart").addEventListener("click", () => {
@@ -933,6 +968,7 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   }
 
   const clientName = document.getElementById("order-client-name").value.trim();
+  const notes = document.getElementById("order-notes")?.value.trim() || "";
   const orderType = document.getElementById("order-type")?.value || "mesa";
   const tableBlock = orderType === "mesa" ? (document.getElementById("order-block")?.value || "A") : "";
   const tableNumber = orderType === "mesa" ? (document.getElementById("order-table")?.value.trim() || "") : "";
@@ -949,6 +985,7 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
         ...existing,
         items,
         clientName,
+        notes,
         orderType,
         tableBlock,
         tableNumber
@@ -959,6 +996,7 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
       id: uid(),
       attendantName: currentAttendant ? currentAttendant.name : "Atendente",
       clientName,
+      notes,
       orderType,
       tableBlock,
       tableNumber,
