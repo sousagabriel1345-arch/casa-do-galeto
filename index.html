@@ -299,6 +299,39 @@
   </div>
 </div>
 
+<div id="modal-weight" class="modal hidden">
+  <div class="modal-content payment-modal-card">
+    <h3 id="weight-product-name">Pesar Produto</h3>
+
+    <div class="pay-row">
+      <label for="weight-price-kg">Preço do Kg (R$)</label>
+      <div class="pay-input-group">
+        <input type="number" id="weight-price-kg" step="0.01" min="0" inputmode="decimal" readonly />
+        <button type="button" id="btn-unlock-kg-price" class="btn btn-sm btn-outline">Alterar</button>
+      </div>
+    </div>
+
+    <div class="pay-row">
+      <label for="weight-kg-input">Peso na balança (Kg) — ex: 0.850 ou 1.200</label>
+      <input type="number" id="weight-kg-input" step="0.001" min="0" placeholder="0.000" inputmode="decimal" />
+    </div>
+
+    <div class="pay-row">
+      <label for="weight-final-value">Valor a pagar (arredondado - R$)</label>
+      <div class="pay-input-group">
+        <input type="number" id="weight-final-value" step="1" min="0" placeholder="0,00" inputmode="decimal" readonly />
+        <button type="button" id="btn-unlock-discount" class="btn btn-sm btn-outline">Desconto</button>
+      </div>
+    </div>
+
+    <div class="modal-actions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+      <button type="button" id="btn-cancel-weight" class="btn btn-outline">Cancelar</button>
+      <button type="button" id="btn-remove-weight" class="btn btn-outline hidden" style="color:#b71c1c; border-color:#b71c1c;">Remover</button>
+      <button type="button" id="btn-confirm-weight" class="btn btn-primary">Adicionar</button>
+    </div>
+  </div>
+</div>
+
   <script type="module" src="app.js"></script>
   <script>
   if ('serviceWorker' in navigator) {
