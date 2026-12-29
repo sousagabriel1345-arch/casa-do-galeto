@@ -1,7 +1,9 @@
 {
+  "id": "./",
   "name": "Casa do Galeto",
   "short_name": "Casa do Galeto",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#000000",
@@ -9,23 +11,8 @@
     {
       "src": "./icon-512.jpeg",
       "sizes": "512x512",
-      "type": "image/jpeg"
-    }
-  ],
-"screenshots": [
-    {
-      "src": "./icon-512.jpeg",
-      "sizes": "512x512",
       "type": "image/jpeg",
-      "form_factor": "wide",
-      "label": "Desktop"
-    },
-    {
-      "src": "./icon-512.jpeg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "form_factor": "narrow",
-      "label": "Mobile"
+      "purpose": "any"
     }
   ]
-  
+}
