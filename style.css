@@ -802,6 +802,51 @@ body {
     flex-wrap: wrap;
   }
 }
+/* Observações do pedido e busca no cardápio */
+.order-field textarea {
+  padding: 10px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  resize: vertical;
+  background: #fff;
+}
+
+.menu-search-box {
+  margin: 10px 0 14px;
+}
+
+.menu-search-box input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  background: #fff;
+  box-sizing: border-box;
+}
+
+/* Horário e observações no cartão do pedido (Página 2) */
+.order-time {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #555;
+  background: rgba(0, 0, 0, 0.06);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.order-notes-box {
+  margin-top: 8px;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.04);
+  border-left: 3px solid #6c757d;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  color: #333;
+}
+
 
 @media (max-width: 520px) {
   .order-row {
