@@ -256,6 +256,45 @@
       </div>
     </div>
   </div>
+<div id="modal-payment" class="modal hidden">
+  <div class="modal-content">
+    <h3>Finalizar Pagamento</h3>
+    <div class="pay-total-banner">
+      Total do pedido: <strong id="pay-order-total">R$ 0,00</strong>
+    </div>
+
+    <div class="pay-row">
+      <label for="pay-pix">Pix (R$)</label>
+      <div class="pay-input-group">
+        <input type="number" id="pay-pix" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
+        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="pix">Tudo</button>
+      </div>
+    </div>
+
+    <div class="pay-row">
+      <label for="pay-cash">Dinheiro (R$)</label>
+      <div class="pay-input-group">
+        <input type="number" id="pay-cash" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
+        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="cash">Tudo</button>
+      </div>
+    </div>
+
+    <div class="pay-row">
+      <label for="pay-card">Cartão (R$)</label>
+      <div class="pay-input-group">
+        <input type="number" id="pay-card" step="0.01" min="0" placeholder="0,00" inputmode="decimal" />
+        <button type="button" class="btn btn-sm btn-outline" data-fill-pay="card">Tudo</button>
+      </div>
+    </div>
+
+    <div id="pay-status-box" class="pay-status-box"></div>
+
+    <div class="modal-actions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+      <button type="button" id="btn-cancel-payment" class="btn btn-outline">Cancelar</button>
+      <button type="button" id="btn-confirm-payment" class="btn btn-primary">Confirmar</button>
+    </div>
+  </div>
+</div>
 
   <script type="module" src="app.js"></script>
   <script>
