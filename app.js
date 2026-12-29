@@ -48,6 +48,7 @@ let state = {
 let currentAttendant = null;       // Colaborador selecionado na Página 01
 let p3Mode = "menu";               // 'menu' | 'new-order' | 'edit-order'
 let editingOrderId = null;
+let payingOrderId = null;          // Pedido aberto no modal de pagamento
 let cart = {};                     // { [productId]: qty }
 let activeCategory = "todos";
 let menuSearchQuery = "";
@@ -365,7 +366,7 @@ function renderPage2() {
   });
 
   document.querySelectorAll("[data-action='finalize-order']").forEach((btn) => {
-    btn.addEventListener("click", () => finalizeOrder(btn.dataset.id));
+    btn.addEventListener("click", () => openPaymentModal(btn.dataset.id));
   });
 }
 
@@ -572,12 +573,66 @@ function printOrder(orderId) {
   printWindow.document.close();
 }
 
-function finalizeOrder(orderId) {
+// --- Modal de Pagamento Dividido ---
+function openPaymentModal(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return;
+
+  const modal = document.getElementById("modal-payment");
+  if (!modal) {
+    finalizeOrderWithPayments(orderId, { pix: 0, cash: 0, card: 0 });
+    return;
+  }
+
+  payingOrderId = orderId;
+  const total = calcOrderTotal(order.items);
+  document.getElementById("pay-order-total").textContent = formatMoney(total);
+  document.getElementById("pay-pix").value = "";
+  document.getElementById("pay-cash").value = "";
+  document.getElementById("pay-card").value = "";
+
+  updatePaymentStatus();
+  modal.classList.remove("hidden");
+}
+
+function getPaymentInputValues() {
+  const pix = Math.max(0, parseFloat(document.getElementById("pay-pix")?.value) || 0);
+  const cash = Math.max(0, parseFloat(document.getElementById("pay-cash")?.value) || 0);
+  const card = Math.max(0, parseFloat(document.getElementById("pay-card")?.value) || 0);
+  return { pix, cash, card };
+}
+
+function updatePaymentStatus() {
+  const order = state.orders.find((o) => o.id === payingOrderId);
+  if (!order) return;
+
+  const total = calcOrderTotal(order.items);
+  const { pix, cash, card } = getPaymentInputValues();
+  const paid = pix + cash + card;
+  const diff = Number((paid - total).toFixed(2));
+
+  const statusBox = document.getElementById("pay-status-box");
+  statusBox.className = "pay-status-box";
+
+  if (diff < -0.009) {
+    statusBox.classList.add("missing");
+    statusBox.textContent = `Falta receber: ${formatMoney(Math.abs(diff))}`;
+  } else if (diff > 0.009) {
+    statusBox.classList.add("change");
+    statusBox.textContent = `Troco a devolver: ${formatMoney(diff)}`;
+  } else {
+    statusBox.classList.add("ok");
+    statusBox.textContent = "Pagamento exato! Pronto para confirmar.";
+  }
+}
+
+function finalizeOrderWithPayments(orderId, payments) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
   const today = getLocalDateStr();
   const finalizedOrder = {
     ...order,
+    payments,
     finalizedAt: new Date().toISOString()
   };
 
@@ -776,27 +831,28 @@ function getAggregatedReport(dateStr) {
   const map = {};
   let revenue = 0;
   let ordersCount = 0;
+  const paymentTotals = { pix: 0, cash: 0, card: 0 };
+
+  const sumOrder = (order) => {
+    (order.items || []).forEach((item) => {
+      if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
+      map[item.name].qty += Number(item.qty);
+      map[item.name].total += Number(item.price) * Number(item.qty);
+      revenue += Number(item.price) * Number(item.qty);
+    });
+    if (order.payments) {
+      paymentTotals.pix += Number(order.payments.pix || 0);
+      paymentTotals.cash += Number(order.payments.cash || 0);
+      paymentTotals.card += Number(order.payments.card || 0);
+    }
+  };
 
   if (isToday) {
     ordersCount = openOrders.length;
-    openOrders.forEach((order) => {
-      (order.items || []).forEach((item) => {
-        if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
-        map[item.name].qty += Number(item.qty);
-        map[item.name].total += Number(item.price) * Number(item.qty);
-        revenue += Number(item.price) * Number(item.qty);
-      });
-    });
+    openOrders.forEach(sumOrder);
   } else {
     ordersCount = openOrders.length;
-    openOrders.forEach((order) => {
-      (order.items || []).forEach((item) => {
-        if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
-        map[item.name].qty += Number(item.qty);
-        map[item.name].total += Number(item.price) * Number(item.qty);
-        revenue += Number(item.price) * Number(item.qty);
-      });
-    });
+    openOrders.forEach(sumOrder);
     closedShifts.forEach((shift) => {
       ordersCount += Number(shift.ordersCount || 0);
       (shift.itemsSummary || []).forEach((item) => {
@@ -805,22 +861,45 @@ function getAggregatedReport(dateStr) {
         map[item.name].total += Number(item.total);
         revenue += Number(item.total);
       });
+      if (shift.paymentTotals) {
+        paymentTotals.pix += Number(shift.paymentTotals.pix || 0);
+        paymentTotals.cash += Number(shift.paymentTotals.cash || 0);
+        paymentTotals.card += Number(shift.paymentTotals.card || 0);
+      }
     });
   }
 
   const itemsList = Object.values(map).sort((a, b) => b.qty - a.qty);
-  return { itemsList, revenue, ordersCount, closedShifts, isToday };
+  return { itemsList, revenue, ordersCount, paymentTotals, closedShifts, isToday };
 }
 
 function renderPage4() {
   document.getElementById("report-date-label").textContent = formatDateLabel(selectedDate);
   document.getElementById("report-date-input").value = selectedDate;
 
-  const { itemsList, revenue, ordersCount, closedShifts, isToday } =
+  const { itemsList, revenue, ordersCount, paymentTotals, closedShifts, isToday } =
     getAggregatedReport(selectedDate);
 
   document.getElementById("report-orders-count").textContent = ordersCount;
   document.getElementById("report-revenue-total").textContent = formatMoney(revenue);
+
+  const paySummaryEl = document.getElementById("report-payments-summary");
+  if (paySummaryEl) {
+    paySummaryEl.innerHTML = `
+      <div class="report-pay-card">
+        <span>Pix</span>
+        <strong>${formatMoney(paymentTotals.pix)}</strong>
+      </div>
+      <div class="report-pay-card">
+        <span>Dinheiro</span>
+        <strong>${formatMoney(paymentTotals.cash)}</strong>
+      </div>
+      <div class="report-pay-card">
+        <span>Cartão</span>
+        <strong>${formatMoney(paymentTotals.card)}</strong>
+      </div>
+    `;
+  }
 
   const listEl = document.getElementById("report-items-list");
   if (!itemsList.length) {
@@ -930,6 +1009,56 @@ document.getElementById("btn-open-report").addEventListener("click", () => {
   selectedDate = getLocalDateStr();
   renderPage4();
   showPage(4);
+});
+
+// --- Eventos Modal de Pagamento ---
+["pay-pix", "pay-cash", "pay-card"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", updatePaymentStatus);
+});
+
+document.querySelectorAll("[data-fill-pay]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const order = state.orders.find((o) => o.id === payingOrderId);
+    if (!order) return;
+    const total = calcOrderTotal(order.items).toFixed(2);
+    const target = btn.dataset.fillPay;
+
+    document.getElementById("pay-pix").value = target === "pix" ? total : "";
+    document.getElementById("pay-cash").value = target === "cash" ? total : "";
+    document.getElementById("pay-card").value = target === "card" ? total : "";
+    updatePaymentStatus();
+  });
+});
+
+document.getElementById("btn-cancel-payment")?.addEventListener("click", () => {
+  document.getElementById("modal-payment").classList.add("hidden");
+  payingOrderId = null;
+});
+
+document.getElementById("btn-confirm-payment")?.addEventListener("click", () => {
+  const order = state.orders.find((o) => o.id === payingOrderId);
+  if (!order) return;
+
+  const total = calcOrderTotal(order.items);
+  const { pix, cash, card } = getPaymentInputValues();
+  const paid = pix + cash + card;
+
+  if (paid + 0.009 < total) {
+    alert(`O valor informado (${formatMoney(paid)}) é menor que o total do pedido (${formatMoney(total)}).`);
+    return;
+  }
+
+  // Se houver troco no dinheiro, registra no caixa apenas o valor líquido recebido
+  const change = Math.max(0, Number((paid - total).toFixed(2)));
+  const effectiveCash = Math.max(0, Number((cash - change).toFixed(2)));
+
+  document.getElementById("modal-payment").classList.add("hidden");
+  finalizeOrderWithPayments(payingOrderId, {
+    pix: Number(pix.toFixed(2)),
+    cash: effectiveCash,
+    card: Number(card.toFixed(2))
+  });
+  payingOrderId = null;
 });
 
 // --- Eventos Página 03 ---
@@ -1087,7 +1216,7 @@ document.getElementById("report-date-input").addEventListener("change", (e) => {
 // Finalizar turno e enviar para o WhatsApp
 document.getElementById("btn-finish-shift").addEventListener("click", () => {
   const today = getLocalDateStr();
-  const { itemsList, revenue, ordersCount } = getAggregatedReport(today);
+  const { itemsList, revenue, ordersCount, paymentTotals } = getAggregatedReport(today);
 
   if (!itemsList.length) {
     alert("Não há pedidos finalizados neste turno para encerrar.");
@@ -1110,6 +1239,11 @@ document.getElementById("btn-finish-shift").addEventListener("click", () => {
         `Responsável: ${currentAttendant ? currentAttendant.name : "Equipe"}`,
         `Pedidos finalizados: ${ordersCount}`,
         ``,
+        `*FORMAS DE PAGAMENTO:*`,
+        `• Pix: ${formatMoney(paymentTotals.pix)}`,
+        `• Dinheiro: ${formatMoney(paymentTotals.cash)}`,
+        `• Cartão: ${formatMoney(paymentTotals.card)}`,
+        ``,
         `*RESUMO DE PRODUTOS:*`,
         ...itemsList.map((i) => `• ${i.qty}x ${i.name} — ${formatMoney(i.total)}`),
         ``,
@@ -1120,6 +1254,7 @@ document.getElementById("btn-finish-shift").addEventListener("click", () => {
         closedAt: timeNow,
         ordersCount,
         total: revenue,
+        paymentTotals,
         itemsSummary: itemsList
       };
 
