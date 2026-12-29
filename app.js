@@ -40,7 +40,7 @@ const STORAGE_KEY = "casa_do_galeto_db_v1";
 
 let state = {
   collaborators: [],      // [{ id, name, role }]
-  menu: [],               // [{ id, name, price, category, image }]
+  menu: [],               // [{ id, name, price, category, image, byWeight }]
   orders: [],             // [{ id, attendantName, clientName, notes, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
   reports: {}             // { 'YYYY-MM-DD': { openOrders: {...}, closedShifts: {...} } }
 };
@@ -49,7 +49,8 @@ let currentAttendant = null;       // Colaborador selecionado na Página 01
 let p3Mode = "menu";               // 'menu' | 'new-order' | 'edit-order'
 let editingOrderId = null;
 let payingOrderId = null;          // Pedido aberto no modal de pagamento
-let cart = {};                     // { [productId]: qty }
+let weighingProductId = null;      // Produto aberto no modal de peso
+let cart = {};                     // { [productId]: qty | { isWeight: true, weight, pricePerKg, total } }
 let activeCategory = "todos";
 let menuSearchQuery = "";
 let selectedDate = getLocalDateStr();
@@ -170,11 +171,20 @@ function requestManagerPin(actionText = "continuar") {
   return true;
 }
 
+function verifyManagerPermission(actionText) {
+  if (isManagerRole(currentAttendant?.role)) return true;
+  return requestManagerPin(actionText);
+}
+
 function formatMoney(val) {
   return Number(val || 0).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL"
   });
+}
+
+function formatWeight(kg) {
+  return `${Number(kg || 0).toFixed(3).replace(".", ",")} kg`;
 }
 
 function formatOrderTime(isoStr) {
@@ -388,7 +398,7 @@ function buildOrderHtml(order, isPayment) {
     .map(
       (i) => `
       <li>
-        <span>${i.qty}x ${escapeHtml(i.name)}</span>
+        <span>${i.isWeight ? escapeHtml(i.name) : `${i.qty}x ${escapeHtml(i.name)}`}</span>
         <strong>${formatMoney(i.price * i.qty)}</strong>
       </li>
     `
@@ -473,7 +483,7 @@ function printOrder(orderId) {
     .map(
       (i) => `
       <div class="item-row">
-        <span>${i.qty}x ${escapeHtml(i.name)}</span>
+        <span>${i.isWeight ? escapeHtml(i.name) : `${i.qty}x ${escapeHtml(i.name)}`}</span>
         <span>${formatMoney(i.price * i.qty)}</span>
       </div>
     `
@@ -655,6 +665,40 @@ function finalizeOrderWithPayments(orderId, payments) {
   }
 }
 
+// --- Modal de Peso (Balança) ---
+function openWeightModal(productId) {
+  const prod = state.menu.find((p) => p.id === productId);
+  if (!prod) return;
+
+  weighingProductId = productId;
+  const existing = cart[productId];
+
+  const priceKgInput = document.getElementById("weight-price-kg");
+  const kgInput = document.getElementById("weight-kg-input");
+  const finalValInput = document.getElementById("weight-final-value");
+  const removeBtn = document.getElementById("btn-remove-weight");
+
+  document.getElementById("weight-product-name").textContent = `⚖️ ${prod.name}`;
+
+  priceKgInput.value = (existing?.pricePerKg ?? prod.price ?? 65).toFixed(2);
+  priceKgInput.readOnly = true;
+
+  kgInput.value = existing?.weight ? existing.weight : "";
+  finalValInput.value = existing?.total ? existing.total.toFixed(2) : "";
+  finalValInput.readOnly = true;
+
+  removeBtn.classList.toggle("hidden", !existing);
+  document.getElementById("modal-weight").classList.remove("hidden");
+  kgInput.focus();
+}
+
+function recalcWeightTotal() {
+  const priceKg = Math.max(0, parseFloat(document.getElementById("weight-price-kg").value) || 0);
+  const kg = Math.max(0, parseFloat(document.getElementById("weight-kg-input").value) || 0);
+  const rounded = Math.round(priceKg * kg);
+  document.getElementById("weight-final-value").value = kg > 0 ? rounded.toFixed(2) : "";
+}
+
 // ---------- PÁGINA 03 (Cardápio e Carrinho) ----------
 function toggleTableFields() {
   const typeEl = document.getElementById("order-type");
@@ -698,7 +742,16 @@ function openPage3(mode, orderId = null) {
       if (blockSelect) blockSelect.value = existing?.tableBlock || "A";
       if (tableInput) tableInput.value = existing?.tableNumber || "";
       (existing?.items || []).forEach((item) => {
-        cart[item.productId] = item.qty;
+        if (item.isWeight) {
+          cart[item.productId] = {
+            isWeight: true,
+            weight: Number(item.weight || 0),
+            pricePerKg: Number(item.pricePerKg || 65),
+            total: Number(item.price || 0)
+          };
+        } else {
+          cart[item.productId] = item.qty;
+        }
       });
     } else {
       clientInput.value = "";
@@ -736,19 +789,37 @@ function renderPage3() {
   } else {
     list.innerHTML = filtered
       .map((p) => {
-        const qty = cart[p.id] || 0;
-        const rightControls = isOrderMode
-          ? `
-            <div class="qty-control">
-              <button class="qty-btn" data-qty-minus="${p.id}">-</button>
-              <span class="qty-value">${qty}</span>
-              <button class="qty-btn" data-qty-plus="${p.id}">+</button>
-            </div>
-          `
-          : `
+        const entry = cart[p.id];
+        let rightControls = "";
+
+        if (isOrderMode) {
+          if (p.byWeight) {
+            rightControls = `
+              <button class="btn btn-sm ${entry ? "btn-primary" : "btn-accent"}" data-weigh-prod="${p.id}">
+                ${entry ? "⚖️ Editar peso" : "⚖️ Pesar"}
+              </button>
+            `;
+          } else {
+            const qty = typeof entry === "number" ? entry : 0;
+            rightControls = `
+              <div class="qty-control">
+                <button class="qty-btn" data-qty-minus="${p.id}">-</button>
+                <span class="qty-value">${qty}</span>
+                <button class="qty-btn" data-qty-plus="${p.id}">+</button>
+              </div>
+            `;
+          }
+        } else {
+          rightControls = `
             <button class="btn btn-sm btn-accent" data-edit-prod="${p.id}">Editar</button>
             <button class="btn btn-sm btn-primary" data-del-prod="${p.id}">Excluir</button>
           `;
+        }
+
+        const weightInfo =
+          isOrderMode && p.byWeight && entry?.isWeight
+            ? `<div class="weight-badge-cart">${formatWeight(entry.weight)} • ${formatMoney(entry.total)}</div>`
+            : "";
 
         return `
           <div class="product-card">
@@ -756,9 +827,10 @@ function renderPage3() {
               ${p.image ? `<img src="${p.image}" alt="${escapeHtml(p.name)}" />` : ""}
             </div>
             <div class="product-info">
-              <span class="product-cat-badge">${escapeHtml(p.category)}</span>
+              <span class="product-cat-badge">${escapeHtml(p.category)}${p.byWeight ? " • Por Kg" : ""}</span>
               <h4>${escapeHtml(p.name)}</h4>
-              <div class="product-price">${formatMoney(p.price)}</div>
+              <div class="product-price">${formatMoney(p.price)}${p.byWeight ? " / kg" : ""}</div>
+              ${weightInfo}
             </div>
             <div class="product-actions">${rightControls}</div>
           </div>
@@ -767,10 +839,14 @@ function renderPage3() {
       .join("");
   }
 
+  list.querySelectorAll("[data-weigh-prod]").forEach((btn) => {
+    btn.addEventListener("click", () => openWeightModal(btn.dataset.weighProd));
+  });
+
   list.querySelectorAll("[data-qty-plus]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.qtyPlus;
-      cart[id] = (cart[id] || 0) + 1;
+      cart[id] = (typeof cart[id] === "number" ? cart[id] : 0) + 1;
       renderPage3();
     });
   });
@@ -808,11 +884,15 @@ function renderPage3() {
 function updateCartFooter() {
   let count = 0;
   let total = 0;
-  Object.entries(cart).forEach(([prodId, qty]) => {
+  Object.entries(cart).forEach(([prodId, entry]) => {
     const prod = state.menu.find((p) => p.id === prodId);
-    if (prod && qty > 0) {
-      count += qty;
-      total += prod.price * qty;
+    if (!prod || !entry) return;
+    if (entry.isWeight) {
+      count += 1;
+      total += Number(entry.total || 0);
+    } else if (entry > 0) {
+      count += entry;
+      total += prod.price * entry;
     }
   });
   document.getElementById("cart-items-count").textContent = `${count} ${count === 1 ? "item" : "itens"}`;
@@ -837,9 +917,10 @@ function getAggregatedReport(dateStr) {
 
   const sumOrder = (order) => {
     (order.items || []).forEach((item) => {
-      if (!map[item.name]) map[item.name] = { name: item.name, qty: 0, total: 0 };
-      map[item.name].qty += Number(item.qty);
-      map[item.name].total += Number(item.price) * Number(item.qty);
+      const label = item.baseName || item.name;
+      if (!map[label]) map[label] = { name: label, qty: 0, total: 0 };
+      map[label].qty += Number(item.qty);
+      map[label].total += Number(item.price) * Number(item.qty);
       revenue += Number(item.price) * Number(item.qty);
     });
     if (order.payments) {
@@ -955,9 +1036,11 @@ function openProductModal(productId = null) {
   const title = document.getElementById("modal-product-title");
   const previewWrap = document.getElementById("product-image-preview-wrap");
   const previewImg = document.getElementById("product-image-preview");
+  const byWeightCheck = document.getElementById("product-by-weight");
 
   document.getElementById("form-product").reset();
   document.getElementById("product-id").value = "";
+  if (byWeightCheck) byWeightCheck.checked = false;
   tempImageBase64 = "";
   previewWrap.classList.add("hidden");
 
@@ -969,6 +1052,7 @@ function openProductModal(productId = null) {
       document.getElementById("product-name").value = p.name;
       document.getElementById("product-price").value = p.price;
       document.getElementById("product-category").value = p.category;
+      if (byWeightCheck) byWeightCheck.checked = Boolean(p.byWeight);
       if (p.image) {
         tempImageBase64 = p.image;
         previewImg.src = p.image;
@@ -1042,7 +1126,6 @@ document.getElementById("btn-confirm-payment")?.addEventListener("click", () => 
     return;
   }
 
-  // Se houver troco no dinheiro, registra no caixa apenas o valor líquido recebido
   const change = Math.max(0, Number((paid - total).toFixed(2)));
   const effectiveCash = Math.max(0, Number((cash - change).toFixed(2)));
 
@@ -1054,6 +1137,74 @@ document.getElementById("btn-confirm-payment")?.addEventListener("click", () => 
     credit: Number(credit.toFixed(2))
   });
   payingOrderId = null;
+});
+
+// --- Eventos Modal de Peso (Balança) ---
+document.getElementById("weight-kg-input")?.addEventListener("input", recalcWeightTotal);
+document.getElementById("weight-price-kg")?.addEventListener("input", recalcWeightTotal);
+
+document.getElementById("btn-unlock-kg-price")?.addEventListener("click", () => {
+  if (!verifyManagerPermission("alterar o preço por Kg")) return;
+  const input = document.getElementById("weight-price-kg");
+  input.readOnly = false;
+  input.focus();
+  input.select();
+});
+
+document.getElementById("btn-unlock-discount")?.addEventListener("click", () => {
+  if (!verifyManagerPermission("aplicar desconto no valor")) return;
+  const input = document.getElementById("weight-final-value");
+  input.readOnly = false;
+  input.focus();
+  input.select();
+});
+
+document.getElementById("btn-cancel-weight")?.addEventListener("click", () => {
+  document.getElementById("modal-weight").classList.add("hidden");
+  weighingProductId = null;
+});
+
+document.getElementById("btn-remove-weight")?.addEventListener("click", () => {
+  if (weighingProductId) {
+    delete cart[weighingProductId];
+    renderPage3();
+  }
+  document.getElementById("modal-weight").classList.add("hidden");
+  weighingProductId = null;
+});
+
+document.getElementById("btn-confirm-weight")?.addEventListener("click", () => {
+  const prod = state.menu.find((p) => p.id === weighingProductId);
+  if (!prod) return;
+
+  const pricePerKg = parseFloat(document.getElementById("weight-price-kg").value);
+  const weight = parseFloat(document.getElementById("weight-kg-input").value);
+  const finalValue = parseFloat(document.getElementById("weight-final-value").value);
+
+  if (isNaN(weight) || weight <= 0) {
+    alert("Informe o peso válido da balança (em kg).");
+    return;
+  }
+  if (isNaN(finalValue) || finalValue < 0) {
+    alert("Informe um valor válido.");
+    return;
+  }
+
+  // Se o gerente alterou o preço do Kg, já atualiza o produto no cardápio
+  if (!isNaN(pricePerKg) && pricePerKg > 0 && pricePerKg !== Number(prod.price)) {
+    saveItem("menu", { ...prod, price: pricePerKg });
+  }
+
+  cart[weighingProductId] = {
+    isWeight: true,
+    weight,
+    pricePerKg: !isNaN(pricePerKg) && pricePerKg > 0 ? pricePerKg : Number(prod.price),
+    total: Math.round(finalValue)
+  };
+
+  document.getElementById("modal-weight").classList.add("hidden");
+  weighingProductId = null;
+  renderPage3();
 });
 
 // --- Eventos Página 03 ---
@@ -1079,10 +1230,33 @@ document.getElementById("order-type")?.addEventListener("change", toggleTableFie
 
 document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const items = Object.entries(cart)
-    .filter(([, qty]) => qty > 0)
-    .map(([prodId, qty]) => {
+    .map(([prodId, entry]) => {
       const p = state.menu.find((item) => item.id === prodId);
-      return p ? { productId: p.id, name: p.name, price: Number(p.price), qty } : null;
+      if (!p || !entry) return null;
+
+      if (entry.isWeight) {
+        return {
+          productId: p.id,
+          baseName: p.name,
+          name: `${p.name} (${formatWeight(entry.weight)})`,
+          price: Number(entry.total),
+          qty: 1,
+          isWeight: true,
+          weight: Number(entry.weight),
+          pricePerKg: Number(entry.pricePerKg)
+        };
+      }
+
+      if (entry > 0) {
+        return {
+          productId: p.id,
+          baseName: p.name,
+          name: p.name,
+          price: Number(p.price),
+          qty: entry
+        };
+      }
+      return null;
     })
     .filter(Boolean);
 
@@ -1162,6 +1336,7 @@ document.getElementById("form-product").addEventListener("submit", (e) => {
   const name = document.getElementById("product-name").value.trim();
   const price = parseFloat(document.getElementById("product-price").value);
   const category = document.getElementById("product-category").value;
+  const byWeight = Boolean(document.getElementById("product-by-weight")?.checked);
 
   if (!name || isNaN(price) || !category) return;
 
@@ -1170,6 +1345,7 @@ document.getElementById("form-product").addEventListener("submit", (e) => {
     name,
     price,
     category,
+    byWeight,
     image: tempImageBase64
   });
 
