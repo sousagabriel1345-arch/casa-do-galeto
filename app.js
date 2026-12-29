@@ -1277,9 +1277,9 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const clientName = document.getElementById("order-client-name").value.trim();
   const notes = document.getElementById("order-notes")?.value.trim() || "";
   const orderType = document.getElementById("order-type")?.value || "mesa";
-  const isPaid = orderType !== "mesa" && Boolean(document.getElementById("order-is-paid")?.checked);
   const tableBlock = orderType === "mesa" ? (document.getElementById("order-block")?.value || "A") : "";
   const tableNumber = orderType === "mesa" ? (document.getElementById("order-table")?.value.trim() || "") : "";
+  const isPaid = orderType !== "mesa" && Boolean(document.getElementById("order-is-paid")?.checked);
 
   if (orderType === "mesa" && !tableNumber) {
     alert("Informe o número da mesa.");
@@ -1296,7 +1296,8 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
         notes,
         orderType,
         tableBlock,
-        tableNumber
+        tableNumber,
+        isPaid
       });
     }
   } else {
@@ -1310,7 +1311,8 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
       tableNumber,
       items,
       status: "ativo",
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      isPaid
     });
   }
 
