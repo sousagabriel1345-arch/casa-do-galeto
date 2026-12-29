@@ -3,13 +3,16 @@ import {
   getDatabase,
   ref,
   set,
-  onValue
+  onValue,
+  remove,
+  push
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 
 // =========================================================================
-// 1. CONFIGURAÇÃO DO FIREBASE E WHATSAPP
+// 1. CONFIGURAÇÃO DO FIREBASE, WHATSAPP E PIN DO GERENTE
 // =========================================================================
-const WHATSAPP_NUMBER = "5591985963657"; // Ajuste aqui se precisar adicionar o 9º dígito
+const WHATSAPP_NUMBER = "559193333302"; // Ajuste aqui se precisar adicionar o 9º dígito
+const MANAGER_PIN = "1234";             // Altere aqui o PIN de 4 dígitos do gerente
 
 const firebaseConfig = {
   apiKey: "AIzaSyDAJPsbGcKxmReCyhZZSZlouLVJWCxThFc",
@@ -39,7 +42,7 @@ let state = {
   collaborators: [],      // [{ id, name, role }]
   menu: [],               // [{ id, name, price, category, image }]
   orders: [],             // [{ id, attendantName, clientName, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
-  reports: {}             // { 'YYYY-MM-DD': { openOrders: [...], closedShifts: [{ closedAt, total, itemsSummary }] } }
+  reports: {}             // { 'YYYY-MM-DD': { openOrders: {...}, closedShifts: {...} } }
 };
 
 let currentAttendant = null;       // Colaborador selecionado na Página 01
@@ -52,17 +55,63 @@ let tempImageBase64 = "";
 let confirmCallback = null;
 
 // =========================================================================
-// 3. PERSISTÊNCIA (FIREBASE + FALLBACK LOCALSTORAGE)
+// 3. PERSISTÊNCIA INDIVIDUAL (FIREBASE + FALLBACK LOCALSTORAGE)
 // =========================================================================
-function saveState() {
+function saveLocalState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  renderAll();
+}
+
+function handleFirebaseError(action, err) {
+  console.error(`Erro ao ${action} no Firebase:`, err);
+  alert(`Erro ao ${action}. Verifique sua conexão e as regras do Firebase.`);
+}
+
+// Converte listas antigas (índices 0, 1, 2) para chaves por ID automaticamente
+function normalizeCollection(rawObj, path) {
+  if (!rawObj) return [];
+  const entries = Object.entries(rawObj);
+  let needsMigration = false;
+  const normalizedMap = {};
+
+  entries.forEach(([key, item]) => {
+    if (!item || typeof item !== "object") return;
+    const itemId = item.id || uid();
+    const cleanItem = { ...item, id: itemId };
+    normalizedMap[itemId] = cleanItem;
+    if (key !== itemId) needsMigration = true;
+  });
+
+  if (needsMigration && USE_FIREBASE && db) {
+    set(ref(db, `casaDoGaleto/${path}`), normalizedMap).catch((err) =>
+      console.error(`Erro ao migrar ${path}:`, err)
+    );
+  }
+
+  return Object.values(normalizedMap);
+}
+
+function saveItem(collection, item) {
   if (USE_FIREBASE && db) {
-    set(ref(db, "casaDoGaleto"), state).catch((err) => {
-      console.error("Erro ao salvar no Firebase:", err);
-      alert("Erro ao sincronizar com o Firebase. Verifique sua conexão e regras do banco.");
-    });
+    set(ref(db, `casaDoGaleto/${collection}/${item.id}`), item).catch((err) =>
+      handleFirebaseError("salvar", err)
+    );
   } else {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    renderAll();
+    const idx = state[collection].findIndex((x) => x.id === item.id);
+    if (idx >= 0) state[collection][idx] = item;
+    else state[collection].push(item);
+    saveLocalState();
+  }
+}
+
+function deleteItem(collection, id) {
+  if (USE_FIREBASE && db) {
+    remove(ref(db, `casaDoGaleto/${collection}/${id}`)).catch((err) =>
+      handleFirebaseError("excluir", err)
+    );
+  } else {
+    state[collection] = state[collection].filter((x) => x.id !== id);
+    saveLocalState();
   }
 }
 
@@ -73,10 +122,13 @@ function initData() {
     syncStatusEl.textContent = "Conectado ao Firebase (Tempo Real)";
     onValue(ref(db, "casaDoGaleto"), (snapshot) => {
       const data = snapshot.val();
+      const ordersList = normalizeCollection(data?.orders, "orders");
+      ordersList.sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+
       state = {
-        collaborators: data?.collaborators ? Object.values(data.collaborators) : [],
-        menu: data?.menu ? Object.values(data.menu) : [],
-        orders: data?.orders ? Object.values(data.orders) : [],
+        collaborators: normalizeCollection(data?.collaborators, "collaborators"),
+        menu: normalizeCollection(data?.menu, "menu"),
+        orders: ordersList,
         reports: data?.reports || {}
       };
       renderAll();
@@ -96,10 +148,24 @@ function initData() {
 }
 
 // =========================================================================
-// 4. UTILITÁRIOS
+// 4. UTILITÁRIOS E SEGURANÇA (PIN)
 // =========================================================================
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function isManagerRole(role = "") {
+  return String(role).trim().toLowerCase() === "gerente";
+}
+
+function requestManagerPin(actionText = "continuar") {
+  const input = prompt(`Digite o PIN de gerente para ${actionText}:`);
+  if (input === null) return false;
+  if (input.trim() !== MANAGER_PIN) {
+    alert("PIN incorreto.");
+    return false;
+  }
+  return true;
 }
 
 function formatMoney(val) {
@@ -155,8 +221,7 @@ function showPage(pageNum) {
   // Mostra o botão de relatório apenas se o cargo for "gerente"
   const reportBtn = document.getElementById("btn-open-report");
   if (reportBtn) {
-    const isManager = currentAttendant?.role?.trim().toLowerCase() === "gerente";
-    reportBtn.classList.toggle("hidden", !isManager);
+    reportBtn.classList.toggle("hidden", !isManagerRole(currentAttendant?.role));
   }
 
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -201,7 +266,7 @@ function renderAll() {
   renderPage4();
 }
 
-// ---------- PÁGINA 01 (Itens 01 e 02) ----------
+// ---------- PÁGINA 01 (Colaboradores) ----------
 function renderPage1() {
   const list = document.getElementById("collaborators-list");
   if (!state.collaborators.length) {
@@ -228,29 +293,38 @@ function renderPage1() {
 
   list.querySelectorAll(".collab-card").forEach((card) => {
     card.addEventListener("click", () => {
-      currentAttendant = state.collaborators.find((c) => c.id === card.dataset.id);
+      const selected = state.collaborators.find((c) => c.id === card.dataset.id);
+      if (!selected) return;
+
+      if (isManagerRole(selected.role)) {
+        if (!requestManagerPin(`entrar como ${selected.name}`)) return;
+      }
+
+      currentAttendant = selected;
       showPage(2);
     });
   });
 
   list.querySelectorAll("[data-del-collab]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
-      e.stopPropagation(); // Impede de entrar no cartão ao clicar em Excluir
+      e.stopPropagation();
       const collab = state.collaborators.find((c) => c.id === btn.dataset.delCollab);
       if (!collab) return;
+
+      if (!requestManagerPin(`excluir "${collab.name}"`)) return;
+
       openConfirmModal(
         "Excluir colaborador",
         `Tem certeza que deseja excluir "${collab.name}"?`,
         () => {
-          state.collaborators = state.collaborators.filter((c) => c.id !== collab.id);
-          saveState();
+          deleteItem("collaborators", collab.id);
         }
       );
     });
   });
 }
 
-// ---------- PÁGINA 02 (Itens 03 a 12) ----------
+// ---------- PÁGINA 02 (Pedidos Ativos e Pagamento) ----------
 function renderPage2() {
   const activeList = document.getElementById("active-orders-list");
   const paymentList = document.getElementById("payment-orders-list");
@@ -266,16 +340,18 @@ function renderPage2() {
     ? paymentOrders.map((o) => buildOrderHtml(o, true)).join("")
     : `<div class="empty-state">Nenhum pedido na área de pagamento.</div>`;
 
-  // Eventos dos botões laterais (Itens 07, 08, 11 e 12)
   document.querySelectorAll("[data-action='edit-order']").forEach((btn) => {
     btn.addEventListener("click", () => openOrderInPage3(btn.dataset.id));
   });
-document.querySelectorAll("[data-action='cancel-order']").forEach((btn) => {
+
+  document.querySelectorAll("[data-action='cancel-order']").forEach((btn) => {
     btn.addEventListener("click", () => cancelOrder(btn.dataset.id));
   });
+
   document.querySelectorAll("[data-action='print-order']").forEach((btn) => {
     btn.addEventListener("click", () => printOrder(btn.dataset.id));
   });
+
   document.querySelectorAll("[data-action='to-payment']").forEach((btn) => {
     btn.addEventListener("click", () => moveOrderToPayment(btn.dataset.id));
   });
@@ -309,17 +385,17 @@ function buildOrderHtml(order, isPayment) {
     )
     .join("");
 
-const sideButtons = isPayment
+  const sideButtons = isPayment
     ? `
       <button class="btn btn-accent" data-action="edit-order" data-id="${order.id}">Adicionar</button>
       <button class="btn btn-primary" data-action="finalize-order" data-id="${order.id}">Finalizar</button>
-      <button class="btn btn-print" data-action="print-order" data-id="${order.id}">Imprimir</button>
+      <button class="btn btn-print" data-action="print-order" data-id="${order.id}">🖨️ Imprimir</button>
     `
     : `
       <button class="btn btn-outline" data-action="edit-order" data-id="${order.id}">EDITAR</button>
       <button class="btn btn-primary" data-action="cancel-order" data-id="${order.id}">Cancelar</button>
       <button class="btn btn-accent" data-action="to-payment" data-id="${order.id}">Pagamento</button>
-      <button class="btn btn-print" data-action="print-order" data-id="${order.id}">Imprimir</button>
+      <button class="btn btn-print" data-action="print-order" data-id="${order.id}">🖨️ Imprimir</button>
     `;
 
   return `
@@ -341,32 +417,9 @@ const sideButtons = isPayment
 function moveOrderToPayment(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
-  order.status = "pagamento";
-  saveState();
+  saveItem("orders", { ...order, status: "pagamento" });
 }
 
-function finalizeOrder(orderId) {
-  const idx = state.orders.findIndex((o) => o.id === orderId);
-  if (idx === -1) return;
-  const order = state.orders[idx];
-  const today = getLocalDateStr();
-
-  if (!state.reports[today]) {
-    state.reports[today] = { openOrders: [], closedShifts: [] };
-  }
-  if (!state.reports[today].openOrders) {
-    state.reports[today].openOrders = [];
-  }
-
-  state.reports[today].openOrders.push({
-    ...order,
-    finalizedAt: new Date().toISOString()
-  });
-
-  // Remove o Item 11 da Página 02
-  state.orders.splice(idx, 1);
-  saveState();
-}
 function cancelOrder(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
@@ -375,11 +428,11 @@ function cancelOrder(orderId) {
     "Cancelar pedido",
     "Atenção: este pedido será excluído permanentemente e não poderá ser recuperado. Deseja realmente cancelar?",
     () => {
-      state.orders = state.orders.filter((o) => o.id !== orderId);
-      saveState();
+      deleteItem("orders", orderId);
     }
   );
 }
+
 function printOrder(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
@@ -500,7 +553,34 @@ function printOrder(orderId) {
 
   printWindow.document.close();
 }
-// ---------- PÁGINA 03 (Itens 13 a 17 + Carrinho) ----------
+
+function finalizeOrder(orderId) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return;
+  const today = getLocalDateStr();
+  const finalizedOrder = {
+    ...order,
+    finalizedAt: new Date().toISOString()
+  };
+
+  if (USE_FIREBASE && db) {
+    push(ref(db, `casaDoGaleto/reports/${today}/openOrders`), finalizedOrder)
+      .then(() => remove(ref(db, `casaDoGaleto/orders/${orderId}`)))
+      .catch((err) => handleFirebaseError("finalizar pedido", err));
+  } else {
+    if (!state.reports[today]) {
+      state.reports[today] = { openOrders: [], closedShifts: [] };
+    }
+    if (!Array.isArray(state.reports[today].openOrders)) {
+      state.reports[today].openOrders = Object.values(state.reports[today].openOrders || {});
+    }
+    state.reports[today].openOrders.push(finalizedOrder);
+    state.orders = state.orders.filter((o) => o.id !== orderId);
+    saveLocalState();
+  }
+}
+
+// ---------- PÁGINA 03 (Cardápio e Carrinho) ----------
 function toggleTableFields() {
   const typeEl = document.getElementById("order-type");
   const tableFields = document.getElementById("order-table-fields");
@@ -600,7 +680,6 @@ function renderPage3() {
       .join("");
   }
 
-  // Eventos de quantidade no carrinho
   list.querySelectorAll("[data-qty-plus]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.qtyPlus;
@@ -618,7 +697,6 @@ function renderPage3() {
     });
   });
 
-  // Eventos Editar (Item 16) e Excluir (Item 17)
   list.querySelectorAll("[data-edit-prod]").forEach((btn) => {
     btn.addEventListener("click", () => openProductModal(btn.dataset.editProd));
   });
@@ -631,8 +709,7 @@ function renderPage3() {
         "Excluir produto",
         `Tem certeza que deseja excluir "${prod.name}" do cardápio?`,
         () => {
-          state.menu = state.menu.filter((p) => p.id !== prod.id);
-          saveState();
+          deleteItem("menu", prod.id);
         }
       );
     });
@@ -655,7 +732,7 @@ function updateCartFooter() {
   document.getElementById("cart-total-value").textContent = `Total: ${formatMoney(total)}`;
 }
 
-// ---------- PÁGINA 04 (Itens 18, 19 e 20) ----------
+// ---------- PÁGINA 04 (Relatório de Turno) ----------
 function getAggregatedReport(dateStr) {
   const dayData = state.reports[dateStr] || { openOrders: [], closedShifts: [] };
   const isToday = dateStr === getLocalDateStr();
@@ -671,7 +748,6 @@ function getAggregatedReport(dateStr) {
   let ordersCount = 0;
 
   if (isToday) {
-    // No dia atual, soma os pedidos do turno aberto até clicar em FINALIZAR TURNO (Item 19)
     ordersCount = openOrders.length;
     openOrders.forEach((order) => {
       (order.items || []).forEach((item) => {
@@ -682,7 +758,6 @@ function getAggregatedReport(dateStr) {
       });
     });
   } else {
-    // Em dias anteriores, soma tudo que foi vendido no dia (turnos fechados + abertos)
     ordersCount = openOrders.length;
     openOrders.forEach((order) => {
       (order.items || []).forEach((item) => {
@@ -734,7 +809,6 @@ function renderPage4() {
       .join("");
   }
 
-  // Exibe resumo de turnos já encerrados no dia de hoje (para histórico)
   const closedBox = document.getElementById("closed-shifts-box");
   if (isToday && closedShifts.length) {
     closedBox.classList.remove("hidden");
@@ -751,7 +825,6 @@ function renderPage4() {
     closedBox.classList.add("hidden");
   }
 
-  // Botão Finalizar Turno só fica habilitado para o dia de hoje
   const finishBtn = document.getElementById("btn-finish-shift");
   finishBtn.disabled = !isToday;
   finishBtn.style.opacity = isToday ? "1" : "0.5";
@@ -815,9 +888,8 @@ document.getElementById("form-collab").addEventListener("submit", (e) => {
   const role = document.getElementById("collab-role").value.trim();
   if (!name || !role) return;
 
-  state.collaborators.push({ id: uid(), name, role });
+  saveItem("collaborators", { id: uid(), name, role });
   document.getElementById("modal-collab").classList.add("hidden");
-  saveState();
 });
 
 // --- Eventos Página 02 ---
@@ -873,14 +945,17 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   if (p3Mode === "edit-order" && editingOrderId) {
     const existing = state.orders.find((o) => o.id === editingOrderId);
     if (existing) {
-      existing.items = items;
-      existing.clientName = clientName;
-      existing.orderType = orderType;
-      existing.tableBlock = tableBlock;
-      existing.tableNumber = tableNumber;
+      saveItem("orders", {
+        ...existing,
+        items,
+        clientName,
+        orderType,
+        tableBlock,
+        tableNumber
+      });
     }
   } else {
-    state.orders.push({
+    saveItem("orders", {
       id: uid(),
       attendantName: currentAttendant ? currentAttendant.name : "Atendente",
       clientName,
@@ -893,11 +968,10 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
     });
   }
 
-  saveState();
   showPage(2);
 });
 
-// --- Eventos Modal Produto (Itens 13, 15, 16) ---
+// --- Eventos Modal Produto ---
 document.getElementById("btn-cancel-product").addEventListener("click", () => {
   document.getElementById("modal-product").classList.add("hidden");
 });
@@ -929,29 +1003,18 @@ document.getElementById("form-product").addEventListener("submit", (e) => {
 
   if (!name || isNaN(price) || !category) return;
 
-  if (id) {
-    const prod = state.menu.find((p) => p.id === id);
-    if (prod) {
-      prod.name = name;
-      prod.price = price;
-      prod.category = category;
-      prod.image = tempImageBase64;
-    }
-  } else {
-    state.menu.push({
-      id: uid(),
-      name,
-      price,
-      category,
-      image: tempImageBase64
-    });
-  }
+  saveItem("menu", {
+    id: id || uid(),
+    name,
+    price,
+    category,
+    image: tempImageBase64
+  });
 
   document.getElementById("modal-product").classList.add("hidden");
-  saveState();
 });
 
-// --- Eventos Modal Confirmação (Item 17) ---
+// --- Eventos Modal Confirmação ---
 document.getElementById("btn-confirm-cancel").addEventListener("click", () => {
   document.getElementById("modal-confirm").classList.add("hidden");
   confirmCallback = null;
@@ -963,7 +1026,7 @@ document.getElementById("btn-confirm-ok").addEventListener("click", () => {
   confirmCallback = null;
 });
 
-// --- Eventos Página 04 (Itens 18 e 20) ---
+// --- Eventos Página 04 ---
 document.getElementById("btn-p4-back").addEventListener("click", () => showPage(2));
 
 document.getElementById("btn-prev-day").addEventListener("click", () => {
@@ -983,7 +1046,7 @@ document.getElementById("report-date-input").addEventListener("change", (e) => {
   }
 });
 
-// Item 20: Finalizar turno e enviar para o WhatsApp
+// Finalizar turno e enviar para o WhatsApp
 document.getElementById("btn-finish-shift").addEventListener("click", () => {
   const today = getLocalDateStr();
   const { itemsList, revenue, ordersCount } = getAggregatedReport(today);
@@ -1003,7 +1066,6 @@ document.getElementById("btn-finish-shift").addEventListener("click", () => {
       });
       const dateBr = today.split("-").reverse().join("/");
 
-      // Monta a mensagem formatada para o WhatsApp
       const lines = [
         `*FECHAMENTO DE TURNO — CASA DO GALETO*`,
         `Data: ${dateBr} às ${timeNow}`,
@@ -1016,20 +1078,27 @@ document.getElementById("btn-finish-shift").addEventListener("click", () => {
         `*TOTAL DO TURNO: ${formatMoney(revenue)}*`
       ];
 
-      // Salva no histórico de turnos fechados do dia e zera o turno atual
-      if (!state.reports[today]) state.reports[today] = { openOrders: [], closedShifts: [] };
-      if (!state.reports[today].closedShifts) state.reports[today].closedShifts = [];
-
-      state.reports[today].closedShifts.push({
+      const closedShift = {
         closedAt: timeNow,
         ordersCount,
         total: revenue,
         itemsSummary: itemsList
-      });
-      state.reports[today].openOrders = [];
-      saveState();
+      };
 
-      // Abre o WhatsApp com o relatório preenchido
+      if (USE_FIREBASE && db) {
+        push(ref(db, `casaDoGaleto/reports/${today}/closedShifts`), closedShift)
+          .then(() => remove(ref(db, `casaDoGaleto/reports/${today}/openOrders`)))
+          .catch((err) => handleFirebaseError("fechar turno", err));
+      } else {
+        if (!state.reports[today]) state.reports[today] = { openOrders: [], closedShifts: [] };
+        if (!Array.isArray(state.reports[today].closedShifts)) {
+          state.reports[today].closedShifts = Object.values(state.reports[today].closedShifts || {});
+        }
+        state.reports[today].closedShifts.push(closedShift);
+        state.reports[today].openOrders = [];
+        saveLocalState();
+      }
+
       const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join("\n"))}`;
       window.open(whatsappUrl, "_blank");
     }
