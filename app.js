@@ -703,8 +703,14 @@ function recalcWeightTotal() {
 function toggleTableFields() {
   const typeEl = document.getElementById("order-type");
   const tableFields = document.getElementById("order-table-fields");
-  if (!typeEl || !tableFields) return;
-  tableFields.classList.toggle("hidden", typeEl.value !== "mesa");
+  const paidBox = document.getElementById("order-paid-box");
+  const paidCheck = document.getElementById("order-is-paid");
+  if (!typeEl) return;
+
+  const isMesa = typeEl.value === "mesa";
+  if (tableFields) tableFields.classList.toggle("hidden", !isMesa);
+  if (paidBox) paidBox.classList.toggle("hidden", isMesa);
+  if (isMesa && paidCheck) paidCheck.checked = false;
 }
 
 function openPage3(mode, orderId = null) {
