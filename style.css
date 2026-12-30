@@ -941,6 +941,81 @@ body {
   border-radius: 6px;
   text-transform: uppercase;
 }
+/* Faixa de aviso sem internet */
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 9999;
+  background-color: #c62828;
+  color: #ffffff;
+  text-align: center;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.offline-banner.hidden,
+.delivery-fields-box.hidden {
+  display: none !important;
+}
+
+/* Barra de filtros da Página 2 */
+.order-filters-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 14px;
+}
+
+.filter-chip {
+  padding: 7px 12px;
+  border-radius: 20px;
+  border: 1px solid #ccc;
+  background: #ffffff;
+  color: #333;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filter-chip.active {
+  background: #2b2d42;
+  color: #ffffff;
+  border-color: #2b2d42;
+}
+
+/* Alertas de tempo de espera */
+.order-time.wait-warn {
+  background: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeeba;
+}
+
+.order-time.wait-danger {
+  background: #f8d7da;
+  color: #721c24;
+  border: 1px solid #f5c6cb;
+}
+
+/* Campos de entrega na Página 3 e caixa de endereço na Página 2 */
+.delivery-fields-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.order-address-box {
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: #e3f2fd;
+  border-left: 3px solid #1565c0;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  color: #0d47a1;
+}
+
 @media (max-width: 520px) {
   .order-row {
     grid-template-columns: 1fr;
