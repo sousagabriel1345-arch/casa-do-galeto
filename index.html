@@ -367,6 +367,63 @@
     </div>
   </div>
 </div>
+<div id="modal-cashout" class="modal hidden">
+  <div class="modal-content payment-modal-card">
+    <h3>💸 Lançar Saída de Caixa</h3>
+    <div class="pay-row">
+      <label for="cashout-amount">Valor retirado em dinheiro (R$)</label>
+      <input type="number" id="cashout-amount" step="0.01" min="0.01" placeholder="0,00" inputmode="decimal" />
+    </div>
+    <div class="pay-row">
+      <label for="cashout-reason">Descrição / Motivo</label>
+      <input type="text" id="cashout-reason" placeholder="Ex: Pagamento motoboy, compra de gelo..." />
+    </div>
+    <div class="modal-actions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+      <button type="button" id="btn-cancel-cashout" class="btn btn-outline">Cancelar</button>
+      <button type="button" id="btn-confirm-cashout" class="btn btn-primary">Salvar saída</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-cancel-order" class="modal hidden">
+  <div class="modal-content payment-modal-card">
+    <h3>Cancelar Pedido</h3>
+    <div id="cancel-order-summary" class="pay-total-banner"></div>
+    <div class="pay-row">
+      <label for="cancel-order-reason">Motivo do cancelamento *</label>
+      <input type="text" id="cancel-order-reason" placeholder="Ex: Cliente desistiu, erro ao lançar..." />
+    </div>
+    <p style="font-size:0.82rem; color:#666; margin:6px 0 0;">
+      Este pedido será removido da fila e ficará registrado no relatório do gerente.
+    </p>
+    <div class="modal-actions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+      <button type="button" id="btn-cancel-order-abort" class="btn btn-outline">Voltar</button>
+      <button type="button" id="btn-cancel-order-confirm" class="btn btn-primary">Confirmar cancelamento</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-change-pin" class="modal hidden">
+  <div class="modal-content payment-modal-card">
+    <h3>🔑 Alterar PIN de Gerente</h3>
+    <div class="pay-row">
+      <label for="pin-current">PIN atual</label>
+      <input type="password" id="pin-current" inputmode="numeric" placeholder="Digite o PIN atual" />
+    </div>
+    <div class="pay-row">
+      <label for="pin-new">Novo PIN (mínimo 4 números)</label>
+      <input type="password" id="pin-new" inputmode="numeric" placeholder="Novo PIN" />
+    </div>
+    <div class="pay-row">
+      <label for="pin-confirm">Confirmar novo PIN</label>
+      <input type="password" id="pin-confirm" inputmode="numeric" placeholder="Repita o novo PIN" />
+    </div>
+    <div class="modal-actions" style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+      <button type="button" id="btn-cancel-pin" class="btn btn-outline">Cancelar</button>
+      <button type="button" id="btn-confirm-pin" class="btn btn-primary">Salvar PIN</button>
+    </div>
+  </div>
+</div>
 
   <script type="module" src="app.js"></script>
   <script>
