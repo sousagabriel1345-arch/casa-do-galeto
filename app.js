@@ -9,10 +9,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-database.js";
 
 // =========================================================================
-// 1. CONFIGURAÇÃO DO FIREBASE, WHATSAPP E PIN DO GERENTE
+// 1. CONFIGURAÇÃO DO FIREBASE E WHATSAPP
 // =========================================================================
 const WHATSAPP_NUMBER = "559193333302"; // Ajuste aqui se precisar adicionar o 9º dígito
-const MANAGER_PIN = "1234";             // Na Parte 2 vamos mover este PIN para o Firebase
+const INITIAL_FALLBACK_PIN = "1234";    // Usado apenas até o gerente salvar um PIN novo pelo app
 
 const firebaseConfig = {
   apiKey: "AIzaSyDAJPsbGcKxmReCyhZZSZlouLVJWCxThFc",
@@ -42,7 +42,8 @@ let state = {
   collaborators: [],      // [{ id, name, role }]
   menu: [],               // [{ id, name, price, category, image, byWeight }]
   orders: [],             // [{ id, attendantName, clientName, notes, orderType, tableBlock, tableNumber, isPaid, address, deliveryFee, items: [...], status: 'ativo'|'pagamento', createdAt }]
-  reports: {}             // { 'YYYY-MM-DD': { openOrders: {...}, closedShifts: {...} } }
+  reports: {},            // { 'YYYY-MM-DD': { openOrders, openCashOuts, openCancellations, closedShifts } }
+  settings: {}            // { managerPin }
 };
 
 let currentAttendant = null;       // Colaborador selecionado na Página 01
@@ -50,6 +51,7 @@ let p3Mode = "menu";               // 'menu' | 'new-order' | 'edit-order'
 let editingOrderId = null;
 let payingOrderId = null;          // Pedido aberto no modal de pagamento
 let weighingProductId = null;      // Produto aberto no modal de peso
+let cancellingOrderId = null;      // Pedido aberto no modal de cancelamento
 let cart = {};                     // { [productId]: qty | { isWeight: true, weight, pricePerKg, total } }
 let activeCategory = "todos";
 let activeOrderFilter = "todos";
@@ -157,6 +159,23 @@ function deleteItem(collection, id) {
   }
 }
 
+function ensureLocalDayReport(dateStr) {
+  if (!state.reports[dateStr]) {
+    state.reports[dateStr] = {
+      openOrders: [],
+      openCashOuts: [],
+      openCancellations: [],
+      closedShifts: []
+    };
+  }
+  ["openOrders", "openCashOuts", "openCancellations", "closedShifts"].forEach((key) => {
+    if (!Array.isArray(state.reports[dateStr][key])) {
+      state.reports[dateStr][key] = Object.values(state.reports[dateStr][key] || {});
+    }
+  });
+  return state.reports[dateStr];
+}
+
 function initData() {
   if (USE_FIREBASE && db) {
     onValue(ref(db, ".info/connected"), (snap) => {
@@ -172,7 +191,8 @@ function initData() {
         collaborators: normalizeCollection(data?.collaborators, "collaborators"),
         menu: normalizeCollection(data?.menu, "menu"),
         orders: ordersList,
-        reports: data?.reports || {}
+        reports: data?.reports || {},
+        settings: data?.settings || {}
       };
       renderAll();
     });
@@ -191,7 +211,7 @@ function initData() {
 }
 
 // =========================================================================
-// 4. UTILITÁRIOS E SEGURANÇA (PIN)
+// 4. UTILITÁRIOS E SEGURANÇA (PIN NO FIREBASE)
 // =========================================================================
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -201,10 +221,27 @@ function isManagerRole(role = "") {
   return String(role).trim().toLowerCase() === "gerente";
 }
 
+function getActiveManagerPin() {
+  return String(state.settings?.managerPin || INITIAL_FALLBACK_PIN);
+}
+
+function saveManagerPin(newPin) {
+  if (USE_FIREBASE && db) {
+    return set(ref(db, "casaDoGaleto/settings/managerPin"), newPin).catch((err) => {
+      handleFirebaseError("salvar novo PIN", err);
+      throw err;
+    });
+  } else {
+    state.settings = { ...(state.settings || {}), managerPin: newPin };
+    saveLocalState();
+    return Promise.resolve();
+  }
+}
+
 function requestManagerPin(actionText = "continuar") {
   const input = prompt(`Digite o PIN de gerente para ${actionText}:`);
   if (input === null) return false;
-  if (input.trim() !== MANAGER_PIN) {
+  if (input.trim() !== getActiveManagerPin()) {
     alert("PIN incorreto.");
     return false;
   }
@@ -271,6 +308,14 @@ function formatDateLabel(dateStr) {
 function calcOrderTotal(items = [], deliveryFee = 0) {
   const itemsSum = items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
   return itemsSum + Number(deliveryFee || 0);
+}
+
+function getOrderShortLabel(order) {
+  const orderType = order.orderType || "mesa";
+  if (orderType === "retirada") return "Retirada";
+  if (orderType === "entrega") return "Entrega";
+  if (order.tableNumber) return `Bloco ${order.tableBlock || "A"} • Mesa ${order.tableNumber}`;
+  return "Mesa";
 }
 
 function showPage(pageNum) {
@@ -443,7 +488,7 @@ function renderPage2() {
   });
 
   document.querySelectorAll("[data-action='cancel-order']").forEach((btn) => {
-    btn.addEventListener("click", () => cancelOrder(btn.dataset.id));
+    btn.addEventListener("click", () => openCancelOrderModal(btn.dataset.id));
   });
 
   document.querySelectorAll("[data-action='print-order']").forEach((btn) => {
@@ -465,6 +510,7 @@ function buildOrderHtml(order, isPayment) {
   const orderType = order.orderType || "mesa";
   const timeStr = formatOrderTime(order.createdAt);
   const elapsedMins = getElapsedMinutes(order.createdAt);
+  const typeLabel = getOrderShortLabel(order);
 
   let waitClass = "";
   let waitSuffix = "";
@@ -476,15 +522,6 @@ function buildOrderHtml(order, isPayment) {
       waitClass = "wait-warn";
       waitSuffix = ` (${elapsedMins} min)`;
     }
-  }
-
-  let typeLabel = "Mesa";
-  if (orderType === "retirada") {
-    typeLabel = "Retirada";
-  } else if (orderType === "entrega") {
-    typeLabel = "Entrega";
-  } else if (order.tableNumber) {
-    typeLabel = `Bloco ${order.tableBlock || "A"} • Mesa ${order.tableNumber}`;
   }
 
   const itemsHtml = (order.items || [])
@@ -542,17 +579,65 @@ function moveOrderToPayment(orderId) {
   saveItem("orders", { ...order, status: "pagamento" });
 }
 
-function cancelOrder(orderId) {
+// --- Cancelamento com registro de motivo ---
+function openCancelOrderModal(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
 
-  openConfirmModal(
-    "Cancelar pedido",
-    "Atenção: este pedido será excluído permanentemente e não poderá ser recuperado. Deseja realmente cancelar?",
-    () => {
-      deleteItem("orders", orderId);
-    }
-  );
+  const modal = document.getElementById("modal-cancel-order");
+  if (!modal) {
+    deleteItem("orders", orderId);
+    return;
+  }
+
+  cancellingOrderId = orderId;
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
+  const clientPart = order.clientName ? ` • ${order.clientName}` : "";
+
+  document.getElementById("cancel-order-summary").textContent =
+    `${getOrderShortLabel(order)}${clientPart} — ${formatMoney(total)}`;
+  const reasonInput = document.getElementById("cancel-order-reason");
+  reasonInput.value = "";
+  modal.classList.remove("hidden");
+  reasonInput.focus();
+}
+
+function executeOrderCancellation(orderId, reason) {
+  const order = state.orders.find((o) => o.id === orderId);
+  if (!order) return;
+
+  const today = getLocalDateStr();
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
+
+  const cancellationRecord = {
+    id: uid(),
+    orderLabel: getOrderShortLabel(order),
+    clientName: order.clientName || "",
+    attendantName: order.attendantName || "Atendente",
+    cancelledBy: currentAttendant ? currentAttendant.name : "Equipe",
+    reason,
+    total,
+    itemsSummary: (order.items || [])
+      .map((i) => (i.isWeight ? i.name : `${i.qty}x ${i.name}`))
+      .join(", "),
+    cancelledAt: new Date().toISOString()
+  };
+
+  if (USE_FIREBASE && db) {
+    set(
+      ref(db, `casaDoGaleto/reports/${today}/openCancellations/${cancellationRecord.id}`),
+      cancellationRecord
+    )
+      .then(() => remove(ref(db, `casaDoGaleto/orders/${orderId}`)))
+      .catch((err) => handleFirebaseError("registrar cancelamento", err));
+  } else {
+    const day = ensureLocalDayReport(today);
+    day.openCancellations.push(cancellationRecord);
+    state.orders = state.orders.filter((o) => o.id !== orderId);
+    saveLocalState();
+  }
 }
 
 function printOrder(orderId) {
@@ -769,13 +854,8 @@ function finalizeOrderWithPayments(orderId, payments) {
       .then(() => remove(ref(db, `casaDoGaleto/orders/${orderId}`)))
       .catch((err) => handleFirebaseError("finalizar pedido", err));
   } else {
-    if (!state.reports[today]) {
-      state.reports[today] = { openOrders: [], closedShifts: [] };
-    }
-    if (!Array.isArray(state.reports[today].openOrders)) {
-      state.reports[today].openOrders = Object.values(state.reports[today].openOrders || {});
-    }
-    state.reports[today].openOrders.push(finalizedOrder);
+    const day = ensureLocalDayReport(today);
+    day.openOrders.push(finalizedOrder);
     state.orders = state.orders.filter((o) => o.id !== orderId);
     saveLocalState();
   }
@@ -1043,21 +1123,27 @@ function updateCartFooter() {
   document.getElementById("cart-total-value").textContent = `Total: ${formatMoney(total)}`;
 }
 
-// ---------- PÁGINA 04 (Relatório de Turno) ----------
+// ---------- PÁGINA 04 (Relatório de Turno, Sangrias e Cancelamentos) ----------
+function toList(val) {
+  if (!val) return [];
+  return Array.isArray(val) ? val : Object.values(val);
+}
+
 function getAggregatedReport(dateStr) {
-  const dayData = state.reports[dateStr] || { openOrders: [], closedShifts: [] };
+  const dayData = state.reports[dateStr] || {};
   const isToday = dateStr === getLocalDateStr();
-  const openOrders = Array.isArray(dayData.openOrders)
-    ? dayData.openOrders
-    : Object.values(dayData.openOrders || {});
-  const closedShifts = Array.isArray(dayData.closedShifts)
-    ? dayData.closedShifts
-    : Object.values(dayData.closedShifts || {});
+
+  const openOrders = toList(dayData.openOrders);
+  const openCashOuts = toList(dayData.openCashOuts);
+  const openCancellations = toList(dayData.openCancellations);
+  const closedShifts = toList(dayData.closedShifts);
 
   const map = {};
   let revenue = 0;
   let ordersCount = 0;
   const paymentTotals = { pix: 0, cash: 0, debit: 0, credit: 0 };
+  let cashOutsList = [...openCashOuts];
+  let cancellationsList = [...openCancellations];
 
   const sumOrder = (order) => {
     (order.items || []).forEach((item) => {
@@ -1102,19 +1188,52 @@ function getAggregatedReport(dateStr) {
         paymentTotals.debit += Number(shift.paymentTotals.debit || 0);
         paymentTotals.credit += Number(shift.paymentTotals.credit || shift.paymentTotals.card || 0);
       }
+      if (shift.cashOuts) {
+        cashOutsList = cashOutsList.concat(toList(shift.cashOuts));
+      }
+      if (shift.cancellations) {
+        cancellationsList = cancellationsList.concat(toList(shift.cancellations));
+      }
     });
   }
 
+  cashOutsList.sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+  cancellationsList.sort((a, b) => (a.cancelledAt || "").localeCompare(b.cancelledAt || ""));
+
+  const cashOutsTotal = cashOutsList.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+  const netCash = Number((paymentTotals.cash - cashOutsTotal).toFixed(2));
   const itemsList = Object.values(map).sort((a, b) => b.qty - a.qty);
-  return { itemsList, revenue, ordersCount, paymentTotals, closedShifts, isToday };
+
+  return {
+    itemsList,
+    revenue,
+    ordersCount,
+    paymentTotals,
+    cashOutsList,
+    cashOutsTotal,
+    netCash,
+    cancellationsList,
+    closedShifts,
+    isToday
+  };
 }
 
 function renderPage4() {
   document.getElementById("report-date-label").textContent = formatDateLabel(selectedDate);
   document.getElementById("report-date-input").value = selectedDate;
 
-  const { itemsList, revenue, ordersCount, paymentTotals, closedShifts, isToday } =
-    getAggregatedReport(selectedDate);
+  const {
+    itemsList,
+    revenue,
+    ordersCount,
+    paymentTotals,
+    cashOutsList,
+    cashOutsTotal,
+    netCash,
+    cancellationsList,
+    closedShifts,
+    isToday
+  } = getAggregatedReport(selectedDate);
 
   document.getElementById("report-orders-count").textContent = ordersCount;
   document.getElementById("report-revenue-total").textContent = formatMoney(revenue);
@@ -1139,6 +1258,90 @@ function renderPage4() {
         <strong>${formatMoney(paymentTotals.credit)}</strong>
       </div>
     `;
+  }
+
+  // Botão de saída só habilitado para o turno de hoje
+  const cashOutBtn = document.getElementById("btn-open-cashout-modal");
+  if (cashOutBtn) {
+    cashOutBtn.disabled = !isToday;
+    cashOutBtn.style.opacity = isToday ? "1" : "0.5";
+  }
+
+  // Bloco de Saídas de Caixa e Saldo Líquido em Dinheiro
+  const cashOutsBox = document.getElementById("report-cashouts-box");
+  if (cashOutsBox) {
+    const itemsHtml = cashOutsList.length
+      ? cashOutsList
+          .map(
+            (c) => `
+            <div class="report-extra-item">
+              <div>
+                <strong>${escapeHtml(c.reason)}</strong>
+                <span class="report-extra-meta">🕒 ${formatOrderTime(c.createdAt)} • por ${escapeHtml(c.by || "Gerente")}</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <strong style="color:#b71c1c;">- ${formatMoney(c.amount)}</strong>
+                ${
+                  isToday
+                    ? `<button type="button" class="btn btn-sm btn-outline" data-del-cashout="${c.id}" style="padding:2px 7px;">✕</button>`
+                    : ""
+                }
+              </div>
+            </div>
+          `
+          )
+          .join("")
+      : `<div style="font-size:0.82rem; color:#666;">Nenhuma saída de caixa registrada ${isToday ? "neste turno" : "nesta data"}.</div>`;
+
+    cashOutsBox.innerHTML = `
+      <div class="net-cash-banner ${netCash < 0 ? "negative" : ""}">
+        <span>💵 Dinheiro líquido em caixa</span>
+        <span>${formatMoney(netCash)}</span>
+      </div>
+      <div class="report-extra-title">Saídas de caixa (Total: ${formatMoney(cashOutsTotal)})</div>
+      ${itemsHtml}
+    `;
+
+    cashOutsBox.querySelectorAll("[data-del-cashout]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.delCashout;
+        openConfirmModal("Excluir saída", "Deseja remover esta saída de caixa?", () => {
+          deleteCashOut(id);
+        });
+      });
+    });
+  }
+
+  // Bloco de Histórico de Cancelamentos
+  const cancelBox = document.getElementById("report-cancellations-box");
+  if (cancelBox) {
+    if (!cancellationsList.length) {
+      cancelBox.classList.add("hidden");
+    } else {
+      cancelBox.classList.remove("hidden");
+      cancelBox.innerHTML = `
+        <div class="report-extra-title" style="color:#b71c1c;">
+          ⚠️ Pedidos cancelados (${cancellationsList.length})
+        </div>
+        ${cancellationsList
+          .map(
+            (c) => `
+            <div class="cancel-item-row">
+              <div>
+                <strong>${escapeHtml(c.orderLabel)}${c.clientName ? ` • ${escapeHtml(c.clientName)}` : ""}</strong>
+                — <strong>${formatMoney(c.total)}</strong>
+              </div>
+              <div class="report-extra-meta">
+                🕒 ${formatOrderTime(c.cancelledAt)} • cancelado por ${escapeHtml(c.cancelledBy || "Equipe")}
+              </div>
+              ${c.itemsSummary ? `<div class="report-extra-meta">Itens: ${escapeHtml(c.itemsSummary)}</div>` : ""}
+              <div class="cancel-reason-text">Motivo: ${escapeHtml(c.reason)}</div>
+            </div>
+          `
+          )
+          .join("")}
+      `;
+    }
   }
 
   const listEl = document.getElementById("report-items-list");
@@ -1177,6 +1380,40 @@ function renderPage4() {
   const finishBtn = document.getElementById("btn-finish-shift");
   finishBtn.disabled = !isToday;
   finishBtn.style.opacity = isToday ? "1" : "0.5";
+}
+
+function saveCashOut(amount, reason) {
+  const today = getLocalDateStr();
+  const entry = {
+    id: uid(),
+    amount: Number(amount.toFixed(2)),
+    reason,
+    by: currentAttendant ? currentAttendant.name : "Gerente",
+    createdAt: new Date().toISOString()
+  };
+
+  if (USE_FIREBASE && db) {
+    set(ref(db, `casaDoGaleto/reports/${today}/openCashOuts/${entry.id}`), entry).catch((err) =>
+      handleFirebaseError("registrar saída de caixa", err)
+    );
+  } else {
+    const day = ensureLocalDayReport(today);
+    day.openCashOuts.push(entry);
+    saveLocalState();
+  }
+}
+
+function deleteCashOut(id) {
+  const today = getLocalDateStr();
+  if (USE_FIREBASE && db) {
+    remove(ref(db, `casaDoGaleto/reports/${today}/openCashOuts/${id}`)).catch((err) =>
+      handleFirebaseError("excluir saída de caixa", err)
+    );
+  } else {
+    const day = ensureLocalDayReport(today);
+    day.openCashOuts = day.openCashOuts.filter((c) => c.id !== id);
+    saveLocalState();
+  }
 }
 
 // =========================================================================
@@ -1267,6 +1504,24 @@ setInterval(() => {
     renderPage2();
   }
 }, 30000);
+
+// --- Eventos Modal Cancelamento de Pedido ---
+document.getElementById("btn-cancel-order-abort")?.addEventListener("click", () => {
+  document.getElementById("modal-cancel-order").classList.add("hidden");
+  cancellingOrderId = null;
+});
+
+document.getElementById("btn-cancel-order-confirm")?.addEventListener("click", () => {
+  const reason = document.getElementById("cancel-order-reason")?.value.trim() || "";
+  if (!reason) {
+    alert("Informe o motivo do cancelamento.");
+    return;
+  }
+  const orderId = cancellingOrderId;
+  document.getElementById("modal-cancel-order").classList.add("hidden");
+  cancellingOrderId = null;
+  executeOrderCancellation(orderId, reason);
+});
 
 // --- Eventos Modal de Pagamento ---
 ["pay-pix", "pay-cash", "pay-debit", "pay-credit"].forEach((id) => {
@@ -1542,7 +1797,7 @@ document.getElementById("btn-confirm-ok").addEventListener("click", () => {
   confirmCallback = null;
 });
 
-// --- Eventos Página 04 ---
+// --- Eventos Página 04 (Relatório, Sangria e Alterar PIN) ---
 document.getElementById("btn-p4-back").addEventListener("click", () => showPage(2));
 
 document.getElementById("btn-prev-day").addEventListener("click", () => {
@@ -1562,13 +1817,88 @@ document.getElementById("report-date-input").addEventListener("change", (e) => {
   }
 });
 
+// Modal Saída de Caixa (Sangria)
+document.getElementById("btn-open-cashout-modal")?.addEventListener("click", () => {
+  document.getElementById("cashout-amount").value = "";
+  document.getElementById("cashout-reason").value = "";
+  document.getElementById("modal-cashout").classList.remove("hidden");
+  document.getElementById("cashout-amount").focus();
+});
+
+document.getElementById("btn-cancel-cashout")?.addEventListener("click", () => {
+  document.getElementById("modal-cashout").classList.add("hidden");
+});
+
+document.getElementById("btn-confirm-cashout")?.addEventListener("click", () => {
+  const amount = parseFloat(document.getElementById("cashout-amount").value);
+  const reason = document.getElementById("cashout-reason").value.trim();
+
+  if (isNaN(amount) || amount <= 0) {
+    alert("Informe um valor válido para a saída de caixa.");
+    return;
+  }
+  if (!reason) {
+    alert("Informe o motivo ou descrição da saída.");
+    return;
+  }
+
+  document.getElementById("modal-cashout").classList.add("hidden");
+  saveCashOut(amount, reason);
+});
+
+// Modal Alterar PIN do Gerente
+document.getElementById("btn-open-pin-modal")?.addEventListener("click", () => {
+  document.getElementById("pin-current").value = "";
+  document.getElementById("pin-new").value = "";
+  document.getElementById("pin-confirm").value = "";
+  document.getElementById("modal-change-pin").classList.remove("hidden");
+  document.getElementById("pin-current").focus();
+});
+
+document.getElementById("btn-cancel-pin")?.addEventListener("click", () => {
+  document.getElementById("modal-change-pin").classList.add("hidden");
+});
+
+document.getElementById("btn-confirm-pin")?.addEventListener("click", () => {
+  const currentVal = document.getElementById("pin-current").value.trim();
+  const newVal = document.getElementById("pin-new").value.trim();
+  const confirmVal = document.getElementById("pin-confirm").value.trim();
+
+  if (currentVal !== getActiveManagerPin()) {
+    alert("O PIN atual está incorreto.");
+    return;
+  }
+  if (newVal.length < 4) {
+    alert("O novo PIN deve ter pelo menos 4 dígitos.");
+    return;
+  }
+  if (newVal !== confirmVal) {
+    alert("A confirmação do novo PIN não confere.");
+    return;
+  }
+
+  saveManagerPin(newVal).then(() => {
+    document.getElementById("modal-change-pin").classList.add("hidden");
+    alert("PIN de gerente alterado com sucesso!");
+  });
+});
+
 // Finalizar turno e enviar para o WhatsApp
 document.getElementById("btn-finish-shift").addEventListener("click", () => {
   const today = getLocalDateStr();
-  const { itemsList, revenue, ordersCount, paymentTotals } = getAggregatedReport(today);
+  const {
+    itemsList,
+    revenue,
+    ordersCount,
+    paymentTotals,
+    cashOutsList,
+    cashOutsTotal,
+    netCash,
+    cancellationsList
+  } = getAggregatedReport(today);
 
-  if (!itemsList.length) {
-    alert("Não há pedidos finalizados neste turno para encerrar.");
+  if (!itemsList.length && !cashOutsList.length) {
+    alert("Não há pedidos finalizados ou movimentações neste turno para encerrar.");
     return;
   }
 
@@ -1590,35 +1920,73 @@ document.getElementById("btn-finish-shift").addEventListener("click", () => {
         ``,
         `*FORMAS DE PAGAMENTO:*`,
         `• Pix: ${formatMoney(paymentTotals.pix)}`,
-        `• Dinheiro: ${formatMoney(paymentTotals.cash)}`,
+        `• Dinheiro (bruto): ${formatMoney(paymentTotals.cash)}`,
         `• Débito: ${formatMoney(paymentTotals.debit)}`,
-        `• Crédito: ${formatMoney(paymentTotals.credit)}`,
+        `• Crédito: ${formatMoney(paymentTotals.credit)}`
+      ];
+
+      if (cashOutsList.length) {
+        lines.push(
+          ``,
+          `*SAÍDAS DE CAIXA (SANGRIAS):*`,
+          ...cashOutsList.map(
+            (c) => `• ${formatOrderTime(c.createdAt)} - ${c.reason}: -${formatMoney(c.amount)}`
+          ),
+          `• Total de saídas: -${formatMoney(cashOutsTotal)}`
+        );
+      }
+
+      lines.push(`*DINHEIRO LÍQUIDO EM CAIXA: ${formatMoney(netCash)}*`);
+
+      if (cancellationsList.length) {
+        lines.push(
+          ``,
+          `*CANCELAMENTOS (${cancellationsList.length}):*`,
+          ...cancellationsList.map(
+            (c) =>
+              `• ${formatOrderTime(c.cancelledAt)} - ${c.orderLabel} (${formatMoney(c.total)}) — ${c.reason} [por ${c.cancelledBy}]`
+          )
+        );
+      }
+
+      lines.push(
         ``,
         `*RESUMO DE PRODUTOS:*`,
-        ...itemsList.map((i) => `• ${i.qty}x ${i.name} — ${formatMoney(i.total)}`),
+        ...(itemsList.length
+          ? itemsList.map((i) => `• ${i.qty}x ${i.name} — ${formatMoney(i.total)}`)
+          : [`• Nenhum item vendido`]),
         ``,
-        `*TOTAL DO TURNO: ${formatMoney(revenue)}*`
-      ];
+        `*TOTAL DE VENDAS: ${formatMoney(revenue)}*`
+      );
 
       const closedShift = {
         closedAt: timeNow,
         ordersCount,
         total: revenue,
         paymentTotals,
+        cashOutsTotal,
+        netCash,
+        cashOuts: cashOutsList,
+        cancellations: cancellationsList,
         itemsSummary: itemsList
       };
 
       if (USE_FIREBASE && db) {
         push(ref(db, `casaDoGaleto/reports/${today}/closedShifts`), closedShift)
-          .then(() => remove(ref(db, `casaDoGaleto/reports/${today}/openOrders`)))
+          .then(() =>
+            Promise.all([
+              remove(ref(db, `casaDoGaleto/reports/${today}/openOrders`)),
+              remove(ref(db, `casaDoGaleto/reports/${today}/openCashOuts`)),
+              remove(ref(db, `casaDoGaleto/reports/${today}/openCancellations`))
+            ])
+          )
           .catch((err) => handleFirebaseError("fechar turno", err));
       } else {
-        if (!state.reports[today]) state.reports[today] = { openOrders: [], closedShifts: [] };
-        if (!Array.isArray(state.reports[today].closedShifts)) {
-          state.reports[today].closedShifts = Object.values(state.reports[today].closedShifts || {});
-        }
-        state.reports[today].closedShifts.push(closedShift);
-        state.reports[today].openOrders = [];
+        const day = ensureLocalDayReport(today);
+        day.closedShifts.push(closedShift);
+        day.openOrders = [];
+        day.openCashOuts = [];
+        day.openCancellations = [];
         saveLocalState();
       }
 
