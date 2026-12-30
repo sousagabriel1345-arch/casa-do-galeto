@@ -1015,6 +1015,85 @@ body {
   font-size: 0.85rem;
   color: #0d47a1;
 }
+/* Ações extras do gerente, saídas de caixa e cancelamentos (Página 4) */
+.report-manager-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.report-manager-actions .btn {
+  flex: 1;
+  min-width: 140px;
+}
+
+.report-extra-box {
+  background: #f8f9fa;
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.report-extra-box.hidden {
+  display: none !important;
+}
+
+.report-extra-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  margin-bottom: 8px;
+  color: #222;
+}
+
+.net-cash-banner {
+  background: #e8f5e9;
+  color: #1b5e20;
+  border: 1px solid #c8e6c9;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.net-cash-banner.negative {
+  background: #fdecea;
+  color: #b71c1c;
+  border-color: #f5c6cb;
+}
+
+.report-extra-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px dashed #d5d5d5;
+  font-size: 0.85rem;
+}
+
+.report-extra-meta {
+  display: block;
+  font-size: 0.76rem;
+  color: #666;
+}
+
+.cancel-item-row {
+  padding: 8px 0;
+  border-top: 1px dashed #e0b4b4;
+  font-size: 0.84rem;
+}
+
+.cancel-reason-text {
+  color: #b71c1c;
+  font-weight: 700;
+  margin-top: 2px;
+}
 
 @media (max-width: 520px) {
   .order-row {
