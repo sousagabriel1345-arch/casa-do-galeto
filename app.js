@@ -12,7 +12,7 @@ import {
 // 1. CONFIGURAÇÃO DO FIREBASE, WHATSAPP E PIN DO GERENTE
 // =========================================================================
 const WHATSAPP_NUMBER = "559193333302"; // Ajuste aqui se precisar adicionar o 9º dígito
-const MANAGER_PIN = "1234";             // Altere aqui o PIN de 4 dígitos do gerente
+const MANAGER_PIN = "1234";             // Na Parte 2 vamos mover este PIN para o Firebase
 
 const firebaseConfig = {
   apiKey: "AIzaSyDAJPsbGcKxmReCyhZZSZlouLVJWCxThFc",
@@ -41,7 +41,7 @@ const STORAGE_KEY = "casa_do_galeto_db_v1";
 let state = {
   collaborators: [],      // [{ id, name, role }]
   menu: [],               // [{ id, name, price, category, image, byWeight }]
-  orders: [],             // [{ id, attendantName, clientName, notes, orderType, tableBlock, tableNumber, items: [...], status: 'ativo'|'pagamento', createdAt }]
+  orders: [],             // [{ id, attendantName, clientName, notes, orderType, tableBlock, tableNumber, isPaid, address, deliveryFee, items: [...], status: 'ativo'|'pagamento', createdAt }]
   reports: {}             // { 'YYYY-MM-DD': { openOrders: {...}, closedShifts: {...} } }
 };
 
@@ -52,14 +52,53 @@ let payingOrderId = null;          // Pedido aberto no modal de pagamento
 let weighingProductId = null;      // Produto aberto no modal de peso
 let cart = {};                     // { [productId]: qty | { isWeight: true, weight, pricePerKg, total } }
 let activeCategory = "todos";
+let activeOrderFilter = "todos";
 let menuSearchQuery = "";
 let selectedDate = getLocalDateStr();
 let tempImageBase64 = "";
 let confirmCallback = null;
+let hasConnectedOnce = false;
+let offlineTimer = null;
 
 // =========================================================================
-// 3. PERSISTÊNCIA INDIVIDUAL (FIREBASE + FALLBACK LOCALSTORAGE)
+// 3. PERSISTÊNCIA INDIVIDUAL (FIREBASE + FALLBACK LOCALSTORAGE) E CONEXÃO
 // =========================================================================
+function updateConnectionUI(isConnected) {
+  const syncStatusEl = document.getElementById("sync-status");
+  const banner = document.getElementById("offline-banner");
+
+  if (isConnected) {
+    hasConnectedOnce = true;
+    if (offlineTimer) {
+      clearTimeout(offlineTimer);
+      offlineTimer = null;
+    }
+    if (syncStatusEl) {
+      syncStatusEl.textContent = USE_FIREBASE
+        ? "Conectado ao Firebase (Tempo Real)"
+        : "Modo Local (pronto para conectar ao Firebase)";
+    }
+    if (banner) banner.classList.add("hidden");
+  } else {
+    const showOffline = () => {
+      if (syncStatusEl) syncStatusEl.textContent = "Sem conexão (Offline)";
+      if (banner) banner.classList.remove("hidden");
+    };
+
+    if (hasConnectedOnce || !navigator.onLine) {
+      showOffline();
+    } else {
+      if (offlineTimer) clearTimeout(offlineTimer);
+      offlineTimer = setTimeout(showOffline, 3500);
+    }
+  }
+}
+
+window.addEventListener("offline", () => updateConnectionUI(false));
+window.addEventListener("online", () => {
+  if (!USE_FIREBASE) updateConnectionUI(true);
+});
+
 function saveLocalState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   renderAll();
@@ -119,10 +158,11 @@ function deleteItem(collection, id) {
 }
 
 function initData() {
-  const syncStatusEl = document.getElementById("sync-status");
-
   if (USE_FIREBASE && db) {
-    syncStatusEl.textContent = "Conectado ao Firebase (Tempo Real)";
+    onValue(ref(db, ".info/connected"), (snap) => {
+      updateConnectionUI(Boolean(snap.val()));
+    });
+
     onValue(ref(db, "casaDoGaleto"), (snapshot) => {
       const data = snapshot.val();
       const ordersList = normalizeCollection(data?.orders, "orders");
@@ -137,7 +177,7 @@ function initData() {
       renderAll();
     });
   } else {
-    syncStatusEl.textContent = "Modo Local (pronto para conectar ao Firebase)";
+    updateConnectionUI(navigator.onLine);
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       try {
@@ -194,6 +234,13 @@ function formatOrderTime(isoStr) {
   return dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
 
+function getElapsedMinutes(isoStr) {
+  if (!isoStr) return 0;
+  const dt = new Date(isoStr);
+  if (isNaN(dt.getTime())) return 0;
+  return Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+}
+
 function escapeHtml(str = "") {
   return String(str)
     .replaceAll("&", "&amp;")
@@ -221,8 +268,9 @@ function formatDateLabel(dateStr) {
   return `${d}/${m}/${y}`;
 }
 
-function calcOrderTotal(items = []) {
-  return items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
+function calcOrderTotal(items = [], deliveryFee = 0) {
+  const itemsSum = items.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
+  return itemsSum + Number(deliveryFee || 0);
 }
 
 function showPage(pageNum) {
@@ -344,16 +392,47 @@ function renderPage1() {
 }
 
 // ---------- PÁGINA 02 (Pedidos Ativos e Pagamento) ----------
+function updateOrderFilterChips(activeOrders) {
+  const counts = {
+    todos: activeOrders.length,
+    mesa: activeOrders.filter((o) => (o.orderType || "mesa") === "mesa").length,
+    retirada: activeOrders.filter((o) => o.orderType === "retirada").length,
+    entrega: activeOrders.filter((o) => o.orderType === "entrega").length
+  };
+  const labels = {
+    todos: "Todos",
+    mesa: "Mesas",
+    retirada: "Retirada",
+    entrega: "Entrega"
+  };
+
+  document.querySelectorAll("#order-filters .filter-chip").forEach((btn) => {
+    const key = btn.dataset.filter;
+    btn.classList.toggle("active", key === activeOrderFilter);
+    btn.textContent = `${labels[key]} (${counts[key] ?? 0})`;
+  });
+}
+
 function renderPage2() {
   const activeList = document.getElementById("active-orders-list");
   const paymentList = document.getElementById("payment-orders-list");
 
-  const activeOrders = state.orders.filter((o) => o.status === "ativo");
+  const allActiveOrders = state.orders.filter((o) => o.status === "ativo");
   const paymentOrders = state.orders.filter((o) => o.status === "pagamento");
 
-  activeList.innerHTML = activeOrders.length
-    ? activeOrders.map((o) => buildOrderHtml(o, false)).join("")
-    : `<div class="empty-state">Nenhum pedido ativo no momento.</div>`;
+  updateOrderFilterChips(allActiveOrders);
+
+  const filteredActive = allActiveOrders.filter(
+    (o) => activeOrderFilter === "todos" || (o.orderType || "mesa") === activeOrderFilter
+  );
+
+  activeList.innerHTML = filteredActive.length
+    ? filteredActive.map((o) => buildOrderHtml(o, false)).join("")
+    : `<div class="empty-state">${
+        activeOrderFilter === "todos"
+          ? "Nenhum pedido ativo no momento."
+          : "Nenhum pedido ativo neste filtro."
+      }</div>`;
 
   paymentList.innerHTML = paymentOrders.length
     ? paymentOrders.map((o) => buildOrderHtml(o, true)).join("")
@@ -381,9 +460,23 @@ function renderPage2() {
 }
 
 function buildOrderHtml(order, isPayment) {
-  const total = calcOrderTotal(order.items);
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
   const orderType = order.orderType || "mesa";
   const timeStr = formatOrderTime(order.createdAt);
+  const elapsedMins = getElapsedMinutes(order.createdAt);
+
+  let waitClass = "";
+  let waitSuffix = "";
+  if (!isPayment && timeStr) {
+    if (elapsedMins >= 35) {
+      waitClass = "wait-danger";
+      waitSuffix = ` (${elapsedMins} min)`;
+    } else if (elapsedMins >= 20) {
+      waitClass = "wait-warn";
+      waitSuffix = ` (${elapsedMins} min)`;
+    }
+  }
 
   let typeLabel = "Mesa";
   if (orderType === "retirada") {
@@ -405,10 +498,14 @@ function buildOrderHtml(order, isPayment) {
     )
     .join("");
 
+  const deliveryFeeHtml =
+    deliveryFee > 0
+      ? `<li><span>Taxa de entrega</span><strong>${formatMoney(deliveryFee)}</strong></li>`
+      : "";
+
   const sideButtons = isPayment
     ? `
       <button class="btn btn-accent" data-action="edit-order" data-id="${order.id}">Adicionar</button>
-       <button class="btn btn-primary" data-action="cancel-order" data-id="${order.id}">Cancelar</button>
       <button class="btn btn-primary" data-action="finalize-order" data-id="${order.id}">Finalizar</button>
       <button class="btn btn-print" data-action="print-order" data-id="${order.id}">🖨️ Imprimir</button>
     `
@@ -426,10 +523,11 @@ function buildOrderHtml(order, isPayment) {
           <span class="order-attendant">${escapeHtml(order.attendantName)}</span>
           <span class="order-type-badge type-${orderType}">${escapeHtml(typeLabel)}</span>
           ${order.isPaid ? `<span class="order-paid-badge">✅ JÁ PAGO</span>` : ""}
-          ${timeStr ? `<span class="order-time">🕒 ${timeStr}</span>` : ""}
+          ${timeStr ? `<span class="order-time ${waitClass}">🕒 ${timeStr}${waitSuffix}</span>` : ""}
           ${order.clientName ? `<span class="order-client">Cliente: ${escapeHtml(order.clientName)}</span>` : ""}
         </div>
-        <ul class="order-items">${itemsHtml}</ul>
+        ${orderType === "entrega" && order.address ? `<div class="order-address-box"><strong>📍 Endereço:</strong> ${escapeHtml(order.address)}</div>` : ""}
+        <ul class="order-items">${itemsHtml}${deliveryFeeHtml}</ul>
         ${order.notes ? `<div class="order-notes-box"><strong>Obs:</strong> ${escapeHtml(order.notes)}</div>` : ""}
         <div class="order-total-badge">Total: ${formatMoney(total)}</div>
       </div>
@@ -461,8 +559,9 @@ function printOrder(orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order) return;
 
-  const total = calcOrderTotal(order.items);
   const orderType = order.orderType || "mesa";
+  const deliveryFee = orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
 
   let typeLabel = "MESA";
   if (orderType === "retirada") {
@@ -491,6 +590,16 @@ function printOrder(orderId) {
     `
     )
     .join("");
+
+  const deliveryFeeRow =
+    deliveryFee > 0
+      ? `
+      <div class="item-row">
+        <span>Taxa de entrega</span>
+        <span>${formatMoney(deliveryFee)}</span>
+      </div>
+    `
+      : "";
 
   const printWindow = window.open("", "_blank", "width=340,height=600");
   if (!printWindow) {
@@ -562,9 +671,11 @@ function printOrder(orderId) {
 
       <div><strong>Atendente:</strong> ${escapeHtml(order.attendantName)}</div>
       ${order.clientName ? `<div><strong>Cliente:</strong> ${escapeHtml(order.clientName)}</div>` : ""}
+      ${orderType === "entrega" && order.address ? `<div><strong>Endereço:</strong> ${escapeHtml(order.address)}</div>` : ""}
 
       <div class="divider"></div>
       ${itemsRows}
+      ${deliveryFeeRow}
       ${order.notes ? `<div class="notes-box"><strong>OBS:</strong> ${escapeHtml(order.notes)}</div>` : ""}
       <div class="divider"></div>
 
@@ -598,7 +709,8 @@ function openPaymentModal(orderId) {
   }
 
   payingOrderId = orderId;
-  const total = calcOrderTotal(order.items);
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
   document.getElementById("pay-order-total").textContent = formatMoney(total);
   document.getElementById("pay-pix").value = "";
   document.getElementById("pay-cash").value = "";
@@ -621,7 +733,8 @@ function updatePaymentStatus() {
   const order = state.orders.find((o) => o.id === payingOrderId);
   if (!order) return;
 
-  const total = calcOrderTotal(order.items);
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
   const { pix, cash, debit, credit } = getPaymentInputValues();
   const paid = pix + cash + debit + credit;
   const diff = Number((paid - total).toFixed(2));
@@ -708,12 +821,18 @@ function toggleTableFields() {
   const tableFields = document.getElementById("order-table-fields");
   const paidBox = document.getElementById("order-paid-box");
   const paidCheck = document.getElementById("order-is-paid");
+  const deliveryFields = document.getElementById("order-delivery-fields");
   if (!typeEl) return;
 
   const isMesa = typeEl.value === "mesa";
+  const isEntrega = typeEl.value === "entrega";
+
   if (tableFields) tableFields.classList.toggle("hidden", !isMesa);
   if (paidBox) paidBox.classList.toggle("hidden", isMesa);
+  if (deliveryFields) deliveryFields.classList.toggle("hidden", !isEntrega);
   if (isMesa && paidCheck) paidCheck.checked = false;
+
+  updateCartFooter();
 }
 
 function openPage3(mode, orderId = null) {
@@ -730,6 +849,8 @@ function openPage3(mode, orderId = null) {
   const clientInput = document.getElementById("order-client-name");
   const notesInput = document.getElementById("order-notes");
   const paidCheck = document.getElementById("order-is-paid");
+  const addressInput = document.getElementById("order-address");
+  const deliveryFeeInput = document.getElementById("order-delivery-fee");
   const typeSelect = document.getElementById("order-type");
   const blockSelect = document.getElementById("order-block");
   const tableInput = document.getElementById("order-table");
@@ -749,6 +870,8 @@ function openPage3(mode, orderId = null) {
       clientInput.value = existing?.clientName || "";
       if (notesInput) notesInput.value = existing?.notes || "";
       if (paidCheck) paidCheck.checked = Boolean(existing?.isPaid);
+      if (addressInput) addressInput.value = existing?.address || "";
+      if (deliveryFeeInput) deliveryFeeInput.value = existing?.deliveryFee ? existing.deliveryFee : "";
       if (typeSelect) typeSelect.value = existing?.orderType || "mesa";
       if (blockSelect) blockSelect.value = existing?.tableBlock || "A";
       if (tableInput) tableInput.value = existing?.tableNumber || "";
@@ -768,6 +891,8 @@ function openPage3(mode, orderId = null) {
       clientInput.value = "";
       if (notesInput) notesInput.value = "";
       if (paidCheck) paidCheck.checked = false;
+      if (addressInput) addressInput.value = "";
+      if (deliveryFeeInput) deliveryFeeInput.value = "";
       if (typeSelect) typeSelect.value = "mesa";
       if (blockSelect) blockSelect.value = "A";
       if (tableInput) tableInput.value = "";
@@ -907,6 +1032,13 @@ function updateCartFooter() {
       total += prod.price * entry;
     }
   });
+
+  const orderType = document.getElementById("order-type")?.value || "mesa";
+  if (orderType === "entrega") {
+    const fee = Math.max(0, parseFloat(document.getElementById("order-delivery-fee")?.value) || 0);
+    total += fee;
+  }
+
   document.getElementById("cart-items-count").textContent = `${count} ${count === 1 ? "item" : "itens"}`;
   document.getElementById("cart-total-value").textContent = `Total: ${formatMoney(total)}`;
 }
@@ -935,6 +1067,13 @@ function getAggregatedReport(dateStr) {
       map[label].total += Number(item.price) * Number(item.qty);
       revenue += Number(item.price) * Number(item.qty);
     });
+    const fee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+    if (fee > 0) {
+      if (!map["Taxa de entrega"]) map["Taxa de entrega"] = { name: "Taxa de entrega", qty: 0, total: 0 };
+      map["Taxa de entrega"].qty += 1;
+      map["Taxa de entrega"].total += fee;
+      revenue += fee;
+    }
     if (order.payments) {
       paymentTotals.pix += Number(order.payments.pix || 0);
       paymentTotals.cash += Number(order.payments.cash || 0);
@@ -1115,6 +1254,20 @@ document.getElementById("btn-open-report").addEventListener("click", () => {
   showPage(4);
 });
 
+document.getElementById("order-filters")?.addEventListener("click", (e) => {
+  const btn = e.target.closest(".filter-chip");
+  if (!btn) return;
+  activeOrderFilter = btn.dataset.filter;
+  renderPage2();
+});
+
+// Atualiza os alertas de tempo de espera a cada 30 segundos
+setInterval(() => {
+  if (document.getElementById("page-2")?.classList.contains("active")) {
+    renderPage2();
+  }
+}, 30000);
+
 // --- Eventos Modal de Pagamento ---
 ["pay-pix", "pay-cash", "pay-debit", "pay-credit"].forEach((id) => {
   document.getElementById(id)?.addEventListener("input", updatePaymentStatus);
@@ -1129,7 +1282,8 @@ document.getElementById("btn-confirm-payment")?.addEventListener("click", () => 
   const order = state.orders.find((o) => o.id === payingOrderId);
   if (!order) return;
 
-  const total = calcOrderTotal(order.items);
+  const deliveryFee = order.orderType === "entrega" ? Number(order.deliveryFee || 0) : 0;
+  const total = calcOrderTotal(order.items, deliveryFee);
   const { pix, cash, debit, credit } = getPaymentInputValues();
   const paid = pix + cash + debit + credit;
 
@@ -1202,7 +1356,6 @@ document.getElementById("btn-confirm-weight")?.addEventListener("click", () => {
     return;
   }
 
-  // Se o gerente alterou o preço do Kg, já atualiza o produto no cardápio
   if (!isNaN(pricePerKg) && pricePerKg > 0 && pricePerKg !== Number(prod.price)) {
     saveItem("menu", { ...prod, price: pricePerKg });
   }
@@ -1239,6 +1392,7 @@ document.getElementById("menu-search-input")?.addEventListener("input", (e) => {
 });
 
 document.getElementById("order-type")?.addEventListener("change", toggleTableFields);
+document.getElementById("order-delivery-fee")?.addEventListener("input", updateCartFooter);
 
 document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const items = Object.entries(cart)
@@ -1283,6 +1437,11 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
   const tableBlock = orderType === "mesa" ? (document.getElementById("order-block")?.value || "A") : "";
   const tableNumber = orderType === "mesa" ? (document.getElementById("order-table")?.value.trim() || "") : "";
   const isPaid = orderType !== "mesa" && Boolean(document.getElementById("order-is-paid")?.checked);
+  const address = orderType === "entrega" ? (document.getElementById("order-address")?.value.trim() || "") : "";
+  const deliveryFee =
+    orderType === "entrega"
+      ? Math.max(0, parseFloat(document.getElementById("order-delivery-fee")?.value) || 0)
+      : 0;
 
   if (orderType === "mesa" && !tableNumber) {
     alert("Informe o número da mesa.");
@@ -1300,7 +1459,9 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
         orderType,
         tableBlock,
         tableNumber,
-        isPaid
+        isPaid,
+        address,
+        deliveryFee
       });
     }
   } else {
@@ -1312,10 +1473,12 @@ document.getElementById("btn-confirm-cart").addEventListener("click", () => {
       orderType,
       tableBlock,
       tableNumber,
+      isPaid,
+      address,
+      deliveryFee,
       items,
       status: "ativo",
-      createdAt: new Date().toISOString(),
-      isPaid
+      createdAt: new Date().toISOString()
     });
   }
 
