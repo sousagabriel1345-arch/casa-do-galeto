@@ -559,7 +559,7 @@ function buildOrderHtml(order, isPayment) {
         <div class="order-card-header">
           <span class="order-attendant">${escapeHtml(order.attendantName)}</span>
           <span class="order-type-badge type-${orderType}">${escapeHtml(typeLabel)}</span>
-          ${order.isPaid ? `<span class="order-paid-badge">✅ JÁ PAGO</span>` : ""}
+          ${order.isPaid ? `<span class="order-paid-badge">✅ PAGO</span>` : ""}
           ${timeStr ? `<span class="order-time ${waitClass}">🕒 ${timeStr}${waitSuffix}</span>` : ""}
           ${order.clientName ? `<span class="order-client">Cliente: ${escapeHtml(order.clientName)}</span>` : ""}
         </div>
