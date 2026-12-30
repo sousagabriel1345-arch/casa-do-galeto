@@ -118,6 +118,17 @@
     ✅ Pedido já está pago
   </label>
 </div>
+<div id="order-delivery-fields" class="delivery-fields-box hidden">
+  <div class="order-field">
+    <label for="order-address">Endereço / Ponto de referência</label>
+    <input type="text" id="order-address" placeholder="Rua, nº, bairro, referência..." />
+  </div>
+  <div class="order-field">
+    <label for="order-delivery-fee">Taxa de entrega (R$)</label>
+    <input type="number" id="order-delivery-fee" step="0.50" min="0" placeholder="0,00" inputmode="decimal" />
+  </div>
+</div>
+
         <label for="order-client-name">Nome do cliente (opcional)</label>
 <div class="order-field" style="margin-top: 8px;">
   <label for="order-notes">Observações (opcional)</label>
